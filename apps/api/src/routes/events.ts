@@ -360,7 +360,7 @@ async function checkEventRefs(body: EventInput) {
   return { participantIds };
 }
 
-const eventData = (body: EventInput, refs: Awaited<ReturnType<typeof checkEventRefs>>) => ({
+const eventData = (body: EventInput) => ({
   name: body.name,
   description: body.description,
   startsAt: body.startsAt,
@@ -443,7 +443,7 @@ eventsManagementRouter.post('/events', async (req, res) => {
     prisma.$transaction(async (tx) => {
       const created = await tx.event.create({
         data: {
-          ...eventData(body, refs),
+          ...eventData(body),
           campaignId: body.campaignId,
           participants: { create: refs.participantIds.map((userId) => ({ userId })) },
           links: { create: linkRows(body) },
@@ -475,7 +475,7 @@ eventsManagementRouter.patch('/events/:id', async (req, res) => {
       await tx.event.update({
         where: { id },
         data: {
-          ...eventData(body, refs),
+          ...eventData(body),
           campaignId: body.campaignId,
           ...(body.campaignId ? {} : { campaignPosition: null }),
         },

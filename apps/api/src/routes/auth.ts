@@ -22,7 +22,14 @@ export const authRouter = Router();
 
 const STATE_COOKIE = 'oauth501';
 
-const authLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false });
+// Désactivé en test : chaque test se reconnecte, un fichier de plus de 20 tests dépasserait la limite.
+const authLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: () => config.NODE_ENV === 'test',
+});
 
 /** N'accepte que des chemins internes (évite les redirections ouvertes). */
 export const safeRedirect = (value: unknown): string | null => {
