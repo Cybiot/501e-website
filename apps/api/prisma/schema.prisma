@@ -15,6 +15,8 @@ enum UserStatus {
   none
   member
   admin
+  /// Rôle Discord « Prison militaire » : fiche visible comme un membre, accès d'un visiteur.
+  jailed
 }
 
 enum ImageStatus {
@@ -43,6 +45,9 @@ model User {
   /// Date à laquelle le membre a perdu son rôle (profil masqué, purge différée).
   leftAt               DateTime?
   inactivityNotifiedAt DateTime?
+  /// Fiche créée par l'état-major ou un pôle depuis Discord pour un membre qui ne s'est jamais connecté
+  /// (médaille, promotion, dossier militaire). Masquée au public ; repasse à false à la première connexion.
+  unclaimed            Boolean    @default(false)
   // Consentements RGPD (voir ConsentRecord pour l'historique)
   consentAcceptedAt    DateTime?
   consentVersion       String?
@@ -53,14 +58,15 @@ model User {
   createdAt            DateTime   @default(now())
   updatedAt            DateTime   @updatedAt
 
-  rank              Rank?                @relation(fields: [rankId], references: [id], onDelete: SetNull)
+  rank              Rank?                   @relation(fields: [rankId], references: [id], onDelete: SetNull)
   profile           Profile?
   responsibilities  UserResponsibility[]
-  images            CustomImage[]        @relation("ImageOwner")
-  reviewedImages    CustomImage[]        @relation("ImageReviewer")
-  awards            MedalAward[]         @relation("AwardRecipient")
-  awardsGiven       MedalAward[]         @relation("AwardGiver")
-  awardsRevoked     MedalAward[]         @relation("AwardRevoker")
+  ledPoles          Responsibility[]        @relation("PoleLeader")
+  images            CustomImage[]           @relation("ImageOwner")
+  reviewedImages    CustomImage[]           @relation("ImageReviewer")
+  awards            MedalAward[]            @relation("AwardRecipient")
+  awardsGiven       MedalAward[]            @relation("AwardGiver")
+  awardsRevoked     MedalAward[]            @relation("AwardRevoker")
   announcements     Announcement[]
   promotions        RankPromotion[]
   locations         MemberLocation[]
@@ -68,6 +74,14 @@ model User {
   consents          ConsentRecord[]
   auditLogs         AuditLog[]
   notificationsRead Notification[]
+  eventsAttended    EventParticipant[]
+  eventImages       EventImage[]            @relation("EventImageUploader")
+  militaryRecord    MilitaryRecordEntry[]   @relation("MilitaryRecordSubject")
+  militaryNotes     MilitaryRecordEntry[]   @relation("MilitaryRecordAuthor")
+  militaryMessages  MilitaryRecordMessage[] @relation("MilitaryRecordMessageAuthor")
+  aptitudes         AptitudeEvaluation[]    @relation("AptitudeSubject")
+  aptitudesGiven    AptitudeEvaluation[]    @relation("AptitudeEvaluator")
+  recruitsEnrolled  RecruitRegistration[]   @relation("RecruitRegistrationRecruiter")
 
   @@index([status])
   @@index([rankId])
@@ -129,8 +143,13 @@ model Responsibility {
   /// Attribuée d'office aux grades de cette branche (ex. PL : Sgt, S/Sgt, Sfc), en plus du rôle Discord.
   rankBranch    RankBranch?
   order         Int                @default(0)
+  /// Chef du pôle (pôles uniquement), choisi dans les paramètres. Affiché à l'État-major.
+  leaderId      String?
 
-  users UserResponsibility[]
+  leader User?                @relation("PoleLeader", fields: [leaderId], references: [id], onDelete: SetNull)
+  users  UserResponsibility[]
+
+  @@index([leaderId])
 }
 
 /// Compagnie (et camp Toccoa). Textes et logo : apps/web/src/content/compagnies.json, par slug.
@@ -194,7 +213,7 @@ model Profile {
   locationRemovalReason String?   @db.VarChar(300)
   locationRemovedAt     DateTime?
 
-  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   customImage  CustomImage? @relation("ApprovedImage", fields: [customImageId], references: [id], onDelete: SetNull)
   pendingImage CustomImage? @relation("PendingImage", fields: [pendingImageId], references: [id], onDelete: SetNull)
 
@@ -228,29 +247,33 @@ enum MedalTier {
 }
 
 model Medal {
-  id             String   @id @default(cuid())
-  name           String   @unique
-  description    String
-  imageUrl       String
+  id                  String   @id @default(cuid())
+  name                String   @unique
+  description         String
+  imageUrl            String
   /// Images des paliers : renseignées (toutes les trois) pour une médaille à paliers.
-  imageBronzeUrl String?
-  imageSilverUrl String?
-  imageGoldUrl   String?
-  /// Échelle d'affichage de l'image (en %, 100 : taille normale), appliquée partout où la médaille apparaît.
-  imageScale     Int      @default(100)
-  category       String
-  order          Int      @default(0)
-  isActive       Boolean  @default(true)
+  imageBronzeUrl      String?
+  imageSilverUrl      String?
+  imageGoldUrl        String?
+  /// Échelle d'affichage de l'image de base (en %, 100 : taille normale), appliquée partout où la médaille apparaît.
+  imageScale          Int      @default(100)
+  /// Échelles d'affichage des images de palier (en %), réglées indépendamment de l'image de base.
+  imageScaleBronze    Int      @default(100)
+  imageScaleSilver    Int      @default(100)
+  imageScaleGold      Int      @default(100)
+  category            String
+  order               Int      @default(0)
+  isActive            Boolean  @default(true)
   /// Un membre peut-il recevoir plusieurs fois cette médaille ?
-  repeatable     Boolean  @default(true)
+  repeatable          Boolean  @default(true)
   /// Rôle Discord de la médaille : rôle existant choisi, ou créé par le bot (sans permission).
-  discordRoleId  String?
+  discordRoleId       String?
   /// Rôles Discord des paliers (médaille à paliers uniquement).
   discordRoleBronzeId String?
   discordRoleSilverId String?
   discordRoleGoldId   String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   awards MedalAward[]
 
@@ -408,4 +431,365 @@ model Setting {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+}
+
+// --- Events (pôle Orga event) -------------------------------------------------------------------
+
+/// Conclusion d'un event, de la victoire majeure à la défaite majeure.
+enum EventOutcome {
+  major_victory
+  minor_victory
+  draw
+  minor_defeat
+  major_defeat
+}
+
+/// Partie organisée avec d'autres communautés, à une date donnée. Standalone ou rattachée à une campagne.
+model Event {
+  id               String        @id @default(cuid())
+  name             String        @db.VarChar(120)
+  description      String?       @db.VarChar(4000)
+  startsAt         DateTime
+  /// Images choisies dans la bibliothèque (publiques). Une image utilisée ne peut pas être supprimée.
+  imageId          String?
+  scoreboardId     String?
+  /// Conclusion de l'event (null : pas encore renseignée).
+  outcome          EventOutcome?
+  campaignId       String?
+  /// Position dans la campagne (1, 2, 3…), null pour un event standalone.
+  /// Calculée par l'API : ordre de startsAt, puis de createdAt à date égale.
+  campaignPosition Int?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  campaign     Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  image        EventImage?        @relation("EventCover", fields: [imageId], references: [id], onDelete: Restrict)
+  scoreboard   EventImage?        @relation("EventScoreboard", fields: [scoreboardId], references: [id], onDelete: Restrict)
+  participants EventParticipant[]
+  /// Vidéos du point de vue de l'admin et documents (liens externes).
+  links        EventLink[]
+
+  @@index([startsAt])
+  @@index([imageId])
+  @@index([scoreboardId])
+  @@index([campaignId, campaignPosition])
+}
+
+model EventParticipant {
+  eventId String
+  userId  String
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, userId])
+  @@index([userId])
+}
+
+/// Lien externe d'un event : vidéo du point de vue d'un admin, ou document.
+/// Un document marqué membersOnly n'est visible que des membres de la 501e ; les vidéos sont publiques.
+model EventLink {
+  id          String        @id @default(cuid())
+  eventId     String
+  kind        EventLinkKind
+  /// Facultatif pour une vidéo (ex. « POV de l'admin Rex »), obligatoire pour un document.
+  title       String?       @db.VarChar(120)
+  url         String        @db.VarChar(500)
+  membersOnly Boolean       @default(false)
+  position    Int           @default(0)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, position])
+}
+
+enum EventLinkKind {
+  video
+  document
+}
+
+/// Série d'events se déroulant sur plusieurs semaines ou mois.
+model Campaign {
+  id                String         @id @default(cuid())
+  name              String         @unique @db.VarChar(120)
+  description       String?        @db.VarChar(4000)
+  /// Une campagne n'a pas de dates : elle est en cours ou terminée.
+  status            CampaignStatus @default(ongoing)
+  /// Images choisies dans la bibliothèque : visuel, carte des opérations publique et
+  /// carte des opérations confidentielle (membres de la 501e uniquement).
+  imageId           String?
+  mapId             String?
+  confidentialMapId String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  events          Event[]
+  documents       CampaignDocument[]
+  journal         CampaignJournal[]
+  image           EventImage?        @relation("CampaignCover", fields: [imageId], references: [id], onDelete: Restrict)
+  map             EventImage?        @relation("CampaignMap", fields: [mapId], references: [id], onDelete: Restrict)
+  confidentialMap EventImage?        @relation("CampaignConfidentialMap", fields: [confidentialMapId], references: [id], onDelete: Restrict)
+
+  @@index([imageId])
+  @@index([mapId])
+  @@index([confidentialMapId])
+}
+
+/// Ordre de déclaration = ordre de tri : les campagnes en cours d'abord.
+enum CampaignStatus {
+  ongoing
+  finished
+}
+
+enum CampaignDocumentKind {
+  report
+  strategy
+}
+
+/// Document de campagne (lien externe) : compte rendu ou stratégie en cours.
+model CampaignDocument {
+  id          String               @id @default(cuid())
+  campaignId  String
+  kind        CampaignDocumentKind
+  title       String               @db.VarChar(120)
+  url         String               @db.VarChar(500)
+  membersOnly Boolean              @default(true)
+  position    Int                  @default(0)
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, position])
+}
+
+/// Édition du journal d'une campagne : une image (stockage dédié `journal/`), un titre et une
+/// description. Publique. Les dernières éditions sont mises en avant sur la page Events.
+model CampaignJournal {
+  id          String   @id @default(cuid())
+  campaignId  String
+  title       String   @db.VarChar(120)
+  description String?  @db.VarChar(2000)
+  /// Date de parution choisie par le pôle (sert au classement).
+  publishedOn DateTime @db.Date
+  storageKey  String   @unique
+  width       Int?
+  height      Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, publishedOn])
+  @@index([publishedOn])
+}
+
+/// Bibliothèque d'images du pôle Orga event : toute image envoyée y est conservée et peut être
+/// choisie pour un event (visuel, tableau des scores) ou une campagne (visuel, carte des opérations).
+model EventImage {
+  id           String   @id @default(cuid())
+  storageKey   String   @unique
+  /// Nom du fichier d'origine (sans extension), pour s'y retrouver dans la bibliothèque.
+  name         String   @db.VarChar(120)
+  width        Int?
+  height       Int?
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  uploadedBy User? @relation("EventImageUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  eventCovers              Event[]    @relation("EventCover")
+  eventScoreboards         Event[]    @relation("EventScoreboard")
+  campaignCovers           Campaign[] @relation("CampaignCover")
+  campaignMaps             Campaign[] @relation("CampaignMap")
+  campaignConfidentialMaps Campaign[] @relation("CampaignConfidentialMap")
+
+  @@index([createdAt])
+}
+
+// --- Police militaire ---------------------------------------------------------------------------
+
+/// Document d'organisation d'un pôle (lien externe : procédures, règlement, modèles…), rangé par catégorie.
+model PoleDocument {
+  id          String   @id @default(cuid())
+  /// Slug du pôle (lib/management.ts), ex. « police-militaire ».
+  pole        String   @db.VarChar(40)
+  category    String   @db.VarChar(60)
+  title       String   @db.VarChar(120)
+  description String?  @db.VarChar(300)
+  url         String   @db.VarChar(500)
+  position    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([pole, position])
+}
+
+/// Nature d'une entrée du dossier militaire, de la plus favorable à la plus grave.
+enum MilitaryRecordKind {
+  note
+  warning
+  sanction
+}
+
+/// Statut d'une affaire du dossier militaire : en cours d'instruction, ou close (seules les affaires closes comptent).
+enum MilitaryRecordStatus {
+  open
+  closed
+}
+
+/// Entrée (affaire) du dossier militaire d'un soldat, tenue par la Police militaire (visible de la PM et de l'état-major).
+model MilitaryRecordEntry {
+  id         String               @id @default(cuid())
+  userId     String
+  /// Nature de l'affaire (qualification envisagée tant qu'elle est en cours).
+  kind       MilitaryRecordKind
+  status     MilitaryRecordStatus @default(closed)
+  title      String               @db.VarChar(120)
+  body       String?              @db.VarChar(4000)
+  /// Pièce justificative (lien externe : capture, rapport…).
+  url        String?              @db.VarChar(500)
+  /// Date des faits.
+  occurredAt DateTime
+  authorId   String?
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  user     User                    @relation("MilitaryRecordSubject", fields: [userId], references: [id], onDelete: Cascade)
+  author   User?                   @relation("MilitaryRecordAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  messages MilitaryRecordMessage[]
+
+  @@index([userId, occurredAt])
+  @@index([authorId])
+}
+
+/// Message du fil d'une affaire : échange entre membres de la PM, rédigé sur le site ou importé de Discord.
+model MilitaryRecordMessage {
+  id               String   @id @default(cuid())
+  entryId          String
+  /// Compte du site de l'auteur (null : auteur Discord sans compte, ou compte supprimé).
+  authorId         String?
+  /// Nom de l'auteur au moment du message.
+  authorName       String?  @db.VarChar(100)
+  body             String?  @db.VarChar(4000)
+  /// Message Discord d'origine (import) : un nouvel import du même fil n'ajoute que les nouveaux messages.
+  discordMessageId String?  @db.VarChar(30)
+  discordChannelId String?  @db.VarChar(30)
+  /// Date d'envoi (sur Discord pour un message importé).
+  postedAt         DateTime @default(now())
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  entry       MilitaryRecordEntry        @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  author      User?                      @relation("MilitaryRecordMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  attachments MilitaryRecordAttachment[]
+
+  @@unique([entryId, discordMessageId])
+  @@index([entryId, postedAt])
+  @@index([authorId])
+}
+
+/// Capture d'écran jointe à un message du fil (stockage privé `mp/`, servi aux seuls membres de la PM et de l'EM).
+model MilitaryRecordAttachment {
+  id         String   @id @default(cuid())
+  messageId  String
+  storageKey String   @unique
+  name       String   @db.VarChar(120)
+  width      Int
+  height     Int
+  position   Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  message MilitaryRecordMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, position])
+}
+
+// --- Camp Toccoa (pôle Staff Toccoa) -------------------------------------------------------------
+
+/// Entraînement du cycle de formation (Entraînement du combattant, MS Kit… Bleusaille), dans l'ordre.
+/// Le Staff Toccoa en gère la liste et les textes : description et points pour les Pvt (« Ma progression »),
+/// fiche détaillée pour le Staff (onglet Informations).
+model TrainingStep {
+  id                String   @id @default(cuid())
+  name              String   @unique @db.VarChar(80)
+  position          Int      @default(0)
+  recruitText       String   @default("") @db.VarChar(1000)
+  /// Points abordés, affichés en liste aux Pvt.
+  recruitPoints     String[] @default([])
+  staffText         String   @default("") @db.VarChar(4000)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  currentIn TrainingCycle[]
+
+  @@index([position])
+}
+
+/// Avancée du cycle de formation en cours : ligne unique (id « current »), tenue par le Staff Toccoa.
+/// Sans entraînement en cours : « En commencement » (avant le premier entraînement).
+model TrainingCycle {
+  id            String   @id @default("current")
+  currentStepId String?
+  updatedById   String?
+  updatedAt     DateTime @updatedAt
+
+  currentStep TrainingStep? @relation(fields: [currentStepId], references: [id], onDelete: SetNull)
+
+  @@index([currentStepId])
+}
+
+/// Aptitude évaluée par le Staff Toccoa chez les Pvt (tir, communication…), dans l'ordre d'affichage.
+model Aptitude {
+  id        String   @id @default(cuid())
+  name      String   @unique @db.VarChar(80)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  evaluations AptitudeEvaluation[]
+
+  @@index([position])
+}
+
+enum AptitudeStatus {
+  in_progress
+  acquired
+}
+
+/// Évaluation d'une aptitude chez un Pvt. Sans ligne : « En cours d'acquisition ».
+model AptitudeEvaluation {
+  userId        String
+  aptitudeId    String
+  status        AptitudeStatus @default(in_progress)
+  evaluatedById String?
+  updatedAt     DateTime       @updatedAt
+
+  user        User     @relation("AptitudeSubject", fields: [userId], references: [id], onDelete: Cascade)
+  aptitude    Aptitude @relation(fields: [aptitudeId], references: [id], onDelete: Cascade)
+  evaluatedBy User?    @relation("AptitudeEvaluator", fields: [evaluatedById], references: [id], onDelete: SetNull)
+
+  @@id([userId, aptitudeId])
+  @@index([aptitudeId])
+  @@index([evaluatedById])
+}
+
+// --- Pôle Recrutement ----------------------------------------------------------------------------
+
+/// Personne recrutée, inscrite par un recruteur (visible du pôle Recrutement et de l'état-major).
+/// Rapprochée d'un compte du site par l'identifiant Discord (lien vers sa fiche, export et suppression RGPD).
+model RecruitRegistration {
+  id            String   @id @default(cuid())
+  /// Nom RP choisi par la recrue.
+  rpName        String   @db.VarChar(60)
+  /// Heures de jeu sur Squad 44 déclarées au recrutement.
+  playHours     Int
+  /// Identifiant Discord : identifiant numérique ou nom d'utilisateur.
+  discordId     String   @unique @db.VarChar(40)
+  age           Int
+  recruitedById String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  recruitedBy User? @relation("RecruitRegistrationRecruiter", fields: [recruitedById], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([recruitedById])
 }

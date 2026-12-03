@@ -7,7 +7,9 @@ import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { presentRank } from '../../lib/presenters.js';
 import { parse } from '../../lib/validate.js';
-import { discordFailure } from './medals.js';
+import { discordFailure } from '../../lib/discord-failure.js';
+import { resolveMemberId } from '../../lib/unregistered-members.js';
+import { LISTED_STATUSES } from '../../lib/member-status.js';
 
 /**
  * Promotion ou rétrogradation décidée sur le site : le bot change le rôle de grade sur Discord
@@ -26,18 +28,20 @@ ranksAdminRouter.get('/ranks', async (_req, res) => {
 const RankChangeBody = z.object({ rankId: z.string().min(1).max(40) });
 
 ranksAdminRouter.post('/members/:id/rank', async (req, res) => {
-  const id = parse(z.string().min(1).max(40), req.params.id);
+  const rawId = parse(z.string().min(1).max(40), req.params.id);
   const { rankId } = parse(RankChangeBody, req.body);
-  const user = await prisma.user.findFirst({
-    where: { id, deletedAt: null, status: { in: ['member', 'admin'] } },
-    include: { rank: true },
-  });
-  if (!user) throw notFound('Membre introuvable.');
   const target = await prisma.rank.findUnique({ where: { id: rankId } });
   if (!target) throw notFound('Grade introuvable.');
   if (!target.discordRoleId) {
     throw conflict("Ce grade n'est associé à aucun rôle Discord (Admin > Paramètres).", 'RANK_WITHOUT_ROLE');
   }
+  // Membre Discord jamais connecté (`discord:<id>`) : fiche créée avant le changement de grade.
+  const id = await resolveMemberId(rawId, req);
+  const user = await prisma.user.findFirst({
+    where: { id, deletedAt: null, status: { in: LISTED_STATUSES } },
+    include: { rank: true },
+  });
+  if (!user) throw notFound('Membre introuvable.');
   if (user.rankId === target.id) throw conflict(`${user.displayName} est déjà ${target.name}.`, 'SAME_RANK');
 
   // Rôles relus sur Discord : la copie locale peut avoir quelques minutes de retard.

@@ -19,6 +19,7 @@ import { ToastService } from '../../core/toast.service';
 import { AvatarComponent } from '../../shared/avatar.component';
 import { IconComponent } from '../../shared/icon.component';
 import { newIdempotencyKey } from './labels';
+import { MEDALS_SECTION } from './medals-section';
 
 const REASON_MAX = 200;
 
@@ -31,6 +32,7 @@ const REASON_MAX = 200;
 })
 export class AwardsPage {
   private readonly api = inject(Api);
+  protected readonly section = inject(MEDALS_SECTION);
   private readonly toast = inject(ToastService);
 
   protected readonly medals = signal<AdminMedal[]>([]);
@@ -74,15 +76,15 @@ export class AwardsPage {
 
   constructor() {
     void this.refresh();
-    this.api.get<{ items: AdminMedal[] }>('/admin/medals').then((r) => this.medals.set(r.items)).catch(() => undefined);
+    this.api.get<{ items: AdminMedal[] }>(`${this.section.api}/medals`).then((r) => this.medals.set(r.items)).catch(() => undefined);
   }
 
   protected async refresh() {
     try {
       const [pending, promotions, history] = await Promise.all([
-        this.api.get<AdminAward[]>('/admin/awards/pending'),
-        this.api.get<AdminPromotion[]>('/admin/promotions/pending'),
-        this.api.get<AnnouncementHistory[]>('/admin/announcements'),
+        this.api.get<AdminAward[]>(`${this.section.api}/awards/pending`),
+        this.api.get<AdminPromotion[]>(`${this.section.api}/promotions/pending`),
+        this.api.get<AnnouncementHistory[]>(`${this.section.api}/announcements`),
       ]);
       this.pending.set(pending);
       this.pendingPromotions.set(promotions);
@@ -97,7 +99,7 @@ export class AwardsPage {
     clearTimeout(this.searchTimer);
     this.searchTimer = setTimeout(async () => {
       try {
-        this.memberResults.set(await this.api.get<MemberSearchResult[]>('/admin/members/search', { q }));
+        this.memberResults.set(await this.api.get<MemberSearchResult[]>(`${this.section.api}/members/search`, { q, discord: '1' }));
       } catch {
         this.memberResults.set([]);
       }
@@ -128,7 +130,7 @@ export class AwardsPage {
     this.submitting.set(true);
     const member = this.selectedMember()!;
     try {
-      await this.api.post<AdminAward>('/admin/awards', {
+      await this.api.post<AdminAward>(`${this.section.api}/awards`, {
         userId: member.id,
         medalId: this.selectedMedalId(),
         reason: this.reason().trim(),
@@ -156,7 +158,7 @@ export class AwardsPage {
   protected async revoke(a: AdminAward) {
     if (!confirm(`Supprimer l'attribution de « ${a.medal.name} » à ${a.member.displayName} ? Elle n'a pas encore été annoncée.`)) return;
     try {
-      await this.api.delete(`/admin/awards/${a.id}`);
+      await this.api.delete(`${this.section.api}/awards/${a.id}`);
       this.toast.success('Attribution supprimée.');
       await this.refresh();
     } catch (err) {
@@ -179,10 +181,9 @@ export class AwardsPage {
     if (!e || e.id !== a.id) return;
     this.savingReason.set(true);
     try {
-      const updated = await this.api.patch<AdminAward>(`/admin/awards/${a.id}`, { reason: e.text });
+      const updated = await this.api.patch<AdminAward>(`${this.section.api}/awards/${a.id}`, { reason: e.text });
       const replace = (list: AdminAward[] | null) => list?.map((x) => (x.id === a.id ? updated : x)) ?? list;
       this.pending.update(replace);
-      this.unawardAwards.update(replace);
       this.editingReason.set(null);
       this.toast.success('Motif modifié.');
     } catch (err) {
@@ -192,61 +193,11 @@ export class AwardsPage {
     }
   }
 
-  // --- Désattribution d'une médaille déjà annoncée ---
-
-  protected unawardQuery = '';
-  protected readonly unawardResults = signal<MemberSearchResult[]>([]);
-  protected readonly unawardMember = signal<MemberSearchResult | null>(null);
-  /** Médailles officielles du membre choisi (null : chargement). */
-  protected readonly unawardAwards = signal<AdminAward[] | null>(null);
-  private unawardTimer?: ReturnType<typeof setTimeout>;
-
-  protected onUnawardInput(q: string) {
-    this.unawardMember.set(null);
-    this.unawardAwards.set(null);
-    clearTimeout(this.unawardTimer);
-    this.unawardTimer = setTimeout(async () => {
-      try {
-        this.unawardResults.set(await this.api.get<MemberSearchResult[]>('/admin/members/search', { q }));
-      } catch {
-        this.unawardResults.set([]);
-      }
-    }, 250);
-  }
-
-  protected async pickUnawardMember(m: MemberSearchResult) {
-    this.unawardMember.set(m);
-    this.unawardQuery = m.displayName;
-    this.unawardResults.set([]);
-    await this.loadUnawardAwards(m);
-  }
-
-  private async loadUnawardAwards(m: MemberSearchResult) {
-    this.unawardAwards.set(null);
-    try {
-      const all = await this.api.get<AdminAward[]>('/admin/awards', { userId: m.id });
-      this.unawardAwards.set(all.filter((a) => a.announcedAt && !a.revokedAt));
-    } catch (err) {
-      this.toast.error((err as ApiError).message);
-    }
-  }
-
-  protected async unaward(a: AdminAward) {
-    if (!confirm(`Désattribuer « ${this.label(a.medal)} » à ${a.member.displayName} ?`)) return;
-    try {
-      await this.api.delete(`/admin/awards/${a.id}`);
-      this.toast.success(`Médaille désattribuée à ${a.member.displayName}.`);
-      this.unawardAwards.update((list) => list?.filter((x) => x.id !== a.id) ?? list);
-    } catch (err) {
-      this.toast.error((err as ApiError).message, () => void this.unaward(a));
-    }
-  }
-
   /** Retire une promotion de la file : elle ne sera pas annoncée (le grade reste celui de Discord). */
   protected async dismissPromotion(p: AdminPromotion) {
     if (!confirm(`Ne pas annoncer la promotion de ${p.member.displayName} (${p.toRank.name}) ?`)) return;
     try {
-      await this.api.delete(`/admin/promotions/${p.id}`);
+      await this.api.delete(`${this.section.api}/promotions/${p.id}`);
       this.toast.success('Promotion retirée de l’annonce.');
       await this.refresh();
     } catch (err) {
@@ -256,7 +207,7 @@ export class AwardsPage {
 
   protected async openPreview() {
     try {
-      this.preview.set(await this.api.get<AnnouncementPreview>('/admin/announcements/preview'));
+      this.preview.set(await this.api.get<AnnouncementPreview>(`${this.section.api}/announcements/preview`));
     } catch (err) {
       this.toast.error((err as ApiError).message);
     }
@@ -277,7 +228,7 @@ export class AwardsPage {
   protected async announce() {
     this.announcing.set(true);
     try {
-      const res = await this.api.post<{ awardsCount: number; promotionsCount: number; partial: boolean }>('/admin/announcements', {});
+      const res = await this.api.post<{ awardsCount: number; promotionsCount: number; partial: boolean }>(`${this.section.api}/announcements`, {});
       this.preview.set(null);
       const done = `${res.awardsCount} décoration(s), ${res.promotionsCount} promotion(s)`;
       if (res.partial) this.toast.show('warning', `Annonce partielle : ${done} publiées, le reste demeure à annoncer.`);

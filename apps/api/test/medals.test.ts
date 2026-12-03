@@ -92,6 +92,46 @@ describe('Attribution de médailles et annonce Discord', () => {
     expect(detail.body.awards.map((w: { medal: { name: string } }) => w.medal.name)).toEqual(expected);
   });
 
+  it('règle la taille de chaque palier indépendamment de l\'image de base', async () => {
+    const { a, member } = await setup();
+    const tiered = await postMedal(a, 'Étoile à paliers')
+      .field({ imageScale: '100', imageScaleBronze: '80', imageScaleSilver: '120', imageScaleGold: '150' })
+      .attach('imageBronze', png, 'b.png')
+      .attach('imageSilver', png, 's.png')
+      .attach('imageGold', png, 'g.png');
+    expect(tiered.status).toBe(201);
+    expect((await postMedal(a, 'Trop grande').field({ imageScaleGold: '400' })).status).toBe(400);
+
+    // Modifier une échelle de palier ne touche ni aux autres paliers ni à l'image de base.
+    const patch = (body: Record<string, string>) =>
+      a.agent.patch(`/api/admin/medals/${tiered.body.id}`).set('X-XSRF-TOKEN', a.xsrf).field(body);
+    expect((await patch({ imageScaleSilver: '200' })).status).toBe(200);
+    expect(await prisma.medal.findUniqueOrThrow({ where: { id: tiered.body.id } })).toMatchObject({
+      imageScale: 100,
+      imageScaleBronze: 80,
+      imageScaleSilver: 200,
+      imageScaleGold: 150,
+    });
+    const list = await a.get('/api/admin/medals');
+    expect(list.body.items.find((m: { id: string }) => m.id === tiered.body.id).tierScales).toEqual({ bronze: 80, silver: 200, gold: 150 });
+
+    // Chaque attribution s'affiche à l'échelle de son palier.
+    for (const tier of [null, 'bronze', 'gold']) {
+      await a.post('/api/admin/awards', {
+        userId: member.id,
+        medalId: tiered.body.id,
+        reason: 'Assaut.',
+        tier,
+        idempotencyKey: randomUUID(),
+        confirmDuplicate: true,
+      });
+    }
+    await a.post('/api/admin/announcements', {});
+    const detail = await a.get(`/api/members/${member.id}`);
+    const scales = detail.body.awards.map((w: { medal: { tier: string | null; imageScale: number } }) => [w.medal.tier, w.medal.imageScale]);
+    expect(scales).toEqual(expect.arrayContaining([[null, 100], ['bronze', 80], ['gold', 150]]));
+  });
+
   it("modifie le motif d'une attribution, même annoncée, et journalise l'ancien motif", async () => {
     const { member, medal, a } = await setup();
     const award = await a.post('/api/admin/awards', { userId: member.id, medalId: medal.id, reason: 'Motif initial', idempotencyKey: randomUUID() });

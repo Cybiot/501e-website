@@ -1,0 +1,112 @@
+<div class="row row--between">
+  @if (level() === 'h1') {
+    <h1 class="admin-title">{{ heading() }}</h1>
+  } @else {
+    <h2 class="admin-title">{{ heading() }}</h2>
+  }
+  <button type="button" class="btn btn--primary btn--sm" (click)="create()"><app-icon name="plus" [size]="14" /> Ajouter un document</button>
+</div>
+@if (intro()) {
+  <p class="small muted" style="margin-top: 0">{{ intro() }}</p>
+}
+
+@if (docs() === null) {
+  <div class="stack">
+    @for (i of [1, 2]; track i) {
+      <div class="skeleton" style="height: 140px"></div>
+    }
+  </div>
+} @else if (docs()!.length === 0) {
+  <div class="empty">
+    <app-icon name="book" [size]="32" />
+    <p>Aucun document pour l’instant. Ajoute le premier lien (Google Docs, Drive, Notion…).</p>
+  </div>
+} @else {
+  <div class="mp-docs-toolbar">
+    <div class="input-icon">
+      <app-icon name="search" [size]="16" />
+      <input class="input" type="search" placeholder="Filtrer les documents…" aria-label="Filtrer les documents" [ngModel]="filter()" (ngModelChange)="filter.set($event)" />
+    </div>
+    <select class="select" aria-label="Catégorie" [ngModel]="activeCategory()" (ngModelChange)="categoryFilter.set($event)">
+      <option value="">Toutes les catégories</option>
+      @for (c of categories(); track c) {
+        <option [value]="c">{{ c }}</option>
+      }
+    </select>
+  </div>
+
+  @for (g of groups(); track g.category) {
+    <section class="mp-docs" [attr.aria-label]="g.category">
+      <div class="row row--between">
+        <h2 class="card-title" style="margin: 0">{{ g.category }}</h2>
+        <button type="button" class="btn btn--ghost btn--sm" (click)="create(g.category)"><app-icon name="plus" [size]="14" /> Ajouter ici</button>
+      </div>
+      <ul class="mp-docs__list">
+        @for (d of g.items; track d.id; let first = $first, last = $last) {
+          <li class="mp-doc">
+            <app-icon class="mp-doc__icon" name="file-text" [size]="20" />
+            <div class="mp-doc__body">
+              <a [href]="d.url" target="_blank" rel="noopener noreferrer" class="mp-doc__title">{{ d.title }} <app-icon name="external" [size]="12" /></a>
+              @if (d.description) {
+                <p class="small muted">{{ d.description }}</p>
+              }
+              <span class="small muted mono">{{ host(d.url) }}</span>
+            </div>
+            <div class="mp-doc__actions">
+              @if (!filter()) {
+                <button type="button" class="btn btn--ghost btn--sm" [disabled]="first" (click)="move(d, -1)" [attr.aria-label]="'Monter ' + d.title"><app-icon class="flip" name="chevron-down" [size]="14" /></button>
+                <button type="button" class="btn btn--ghost btn--sm" [disabled]="last" (click)="move(d, 1)" [attr.aria-label]="'Descendre ' + d.title"><app-icon name="chevron-down" [size]="14" /></button>
+              }
+              <button type="button" class="btn btn--ghost btn--sm" (click)="edit(d)" [attr.aria-label]="'Modifier ' + d.title"><app-icon name="pencil" [size]="14" /></button>
+              <button type="button" class="btn btn--ghost btn--sm" (click)="remove(d)" [attr.aria-label]="'Retirer ' + d.title"><app-icon name="trash" [size]="14" /></button>
+            </div>
+          </li>
+        }
+      </ul>
+    </section>
+  } @empty {
+    <p class="muted">
+      Aucun document ne correspond à « {{ filter() }} »@if (activeCategory()) { dans la catégorie « {{ activeCategory() }} »}.
+    </p>
+  }
+}
+
+@if (editing(); as f) {
+  <div class="modal-backdrop" (click)="editing.set(null)">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="doc-form-title" (click)="$event.stopPropagation()">
+      <h2 id="doc-form-title">{{ f.id ? 'Modifier le document' : 'Nouveau document' }}</h2>
+      <form class="orga-form" (submit)="$event.preventDefault(); save()">
+        <div class="field">
+          <label for="doc-category">Catégorie</label>
+          <input id="doc-category" class="input" list="doc-categories" required maxlength="60" name="category" placeholder="Procédures, Règlement, Modèles…" [ngModel]="f.category" (ngModelChange)="patch({ category: $event })" />
+          <datalist id="doc-categories">
+            @for (c of categories(); track c) {
+              <option [value]="c"></option>
+            }
+          </datalist>
+        </div>
+        <div class="field">
+          <label for="doc-title">Titre</label>
+          <input id="doc-title" class="input" required maxlength="120" name="title" [ngModel]="f.title" (ngModelChange)="patch({ title: $event })" />
+        </div>
+        <div class="field">
+          <label for="doc-url">Lien</label>
+          <input id="doc-url" class="input" type="url" required maxlength="500" name="url" placeholder="https://…" [ngModel]="f.url" (ngModelChange)="patch({ url: $event })" />
+        </div>
+        <div class="field">
+          <label for="doc-desc">Description (facultatif)</label>
+          <textarea id="doc-desc" class="textarea" rows="2" maxlength="300" name="description" [ngModel]="f.description" (ngModelChange)="patch({ description: $event })"></textarea>
+        </div>
+        <div class="modal__actions">
+          <button type="button" class="btn btn--ghost" (click)="editing.set(null)">Annuler</button>
+          <button type="submit" class="btn btn--primary" [disabled]="saving() || !f.category.trim() || !f.title.trim() || !f.url.trim()">
+            @if (saving()) {
+              <app-icon name="loader" class="spin" [size]="14" />
+            }
+            {{ f.id ? 'Enregistrer' : 'Ajouter' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}

@@ -35,6 +35,7 @@
               "@fontsource/oswald/latin-700.css",
               "@fontsource/ibm-plex-mono/latin-400.css",
               "@fontsource/ibm-plex-mono/latin-600.css",
+              "@fontsource/stardos-stencil/latin-700.css",
               "leaflet/dist/leaflet.css",
               "leaflet.markercluster/dist/MarkerCluster.css",
               "src/styles.css"
@@ -65,8 +66,8 @@
                 },
                 {
                   "type": "anyComponentStyle",
-                  "maximumWarning": "8kB",
-                  "maximumError": "16kB"
+                  "maximumWarning": "14kB",
+                  "maximumError": "20kB"
                 }
               ],
               "outputHashing": "all",

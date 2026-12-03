@@ -2,6 +2,7 @@ import { prisma } from '../db.js';
 import { logger } from '../lib/logger.js';
 import {
   MOCK_COMPANY_ROLES,
+  MOCK_GUILD_ONLY_MEMBERS,
   MOCK_PLATOON_ROLES,
   MOCK_RANK_ROLES,
   MOCK_RESPONSIBILITY_ROLES,
@@ -12,7 +13,9 @@ import {
   DiscordError,
   type DiscordChannel,
   type DiscordGateway,
+  type DiscordLink,
   type DiscordMessagePayload,
+  type DiscordReadMessage,
   type DiscordRole,
   type GuildMemberInfo,
 } from './types.js';
@@ -28,6 +31,13 @@ export class MockDiscordGateway implements DiscordGateway {
   readonly sentMessages: { channelId: string; payload: DiscordMessagePayload; id: string }[] = [];
   /** Permet aux tests de simuler une panne Discord sur les N prochains appels. */
   failNext = 0;
+  /**
+   * Membres présents sur le serveur mais jamais connectés au site (aucune fiche en base) :
+   * démo du mode dégradé (médaille, grade, dossier d'un non-inscrit). Les tests les remplacent.
+   */
+  readonly guildOnlyMembers = new Map<string, GuildMemberInfo>(
+    MOCK_GUILD_ONLY_MEMBERS.map((m) => [m.discordId, { ...m, roles: [...m.roles] }]),
+  );
 
   private maybeFail() {
     if (this.failNext > 0) {
@@ -39,7 +49,9 @@ export class MockDiscordGateway implements DiscordGateway {
   async getMember(discordId: string): Promise<GuildMemberInfo | null> {
     this.maybeFail();
     const u = await prisma.user.findUnique({ where: { discordId } });
-    if (!u || u.discordRoleIds.length === 0) return null;
+    // Pas de fiche active (jamais connecté, ou fiche d'archive) : membre présent seulement sur Discord.
+    if (!u || u.deletedAt) return this.guildOnlyMembers.get(discordId) ?? null;
+    if (u.discordRoleIds.length === 0) return null;
     return {
       discordId,
       displayName: u.displayName,
@@ -54,13 +66,17 @@ export class MockDiscordGateway implements DiscordGateway {
     const users = await prisma.user.findMany({
       where: { NOT: { discordRoleIds: { isEmpty: true } } },
     });
-    return users.map((u) => ({
-      discordId: u.discordId,
-      displayName: u.displayName,
-      avatarUrl: u.discordAvatarUrl,
-      roles: u.discordRoleIds,
-      joinedAt: u.joinedAt,
-    }));
+    const known = new Set((await prisma.user.findMany({ select: { discordId: true } })).map((u) => u.discordId));
+    return [
+      ...users.map((u) => ({
+        discordId: u.discordId,
+        displayName: u.displayName,
+        avatarUrl: u.discordAvatarUrl,
+        roles: u.discordRoleIds,
+        joinedAt: u.joinedAt,
+      })),
+      ...[...this.guildOnlyMembers.values()].filter((m) => !known.has(m.discordId)),
+    ];
   }
 
   async listRoles(): Promise<DiscordRole[]> {
@@ -113,6 +129,29 @@ export class MockDiscordGateway implements DiscordGateway {
     this.sentMessages.push({ channelId, payload, id });
     logger.info({ channelId, embeds: payload.embeds.length }, '[discord mock] annonce postée');
     return id;
+  }
+
+  /** Messages des salons et fils simulés (par identifiant de salon), alimentés par les tests. */
+  readonly channelMessages = new Map<string, DiscordReadMessage[]>();
+  /** Contenu des pièces jointes simulées (par URL). */
+  readonly attachmentFiles = new Map<string, Buffer>();
+
+  async readMessages(link: DiscordLink, max: number) {
+    this.maybeFail();
+    const messages = this.channelMessages.get(link.channelId);
+    if (!messages) throw new DiscordError('Salon introuvable, ou inaccessible au bot.', 404);
+    if (!link.messageId) return messages.slice(0, max);
+    const m = messages.find((x) => x.id === link.messageId);
+    if (!m) throw new DiscordError('Message introuvable.', 404);
+    return [m];
+  }
+
+  async downloadAttachment(url: string, maxBytes: number) {
+    this.maybeFail();
+    const data = this.attachmentFiles.get(url);
+    if (!data) throw new DiscordError('Téléchargement impossible (404)', 404);
+    if (data.length > maxBytes) throw new DiscordError('Pièce jointe trop lourde.');
+    return data;
   }
 
   async checkIntegration() {

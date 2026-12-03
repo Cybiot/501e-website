@@ -7,15 +7,24 @@ import { BreadcrumbComponent } from '../../shared/breadcrumb.component';
 import { IconComponent } from '../../shared/icon.component';
 import { RevealDirective } from '../../shared/reveal.directive';
 import { ValuesListComponent } from '../../shared/values-list.component';
+import { OrgChartComponent } from './org-chart/org-chart.component';
 
 @Component({
   selector: 'app-community-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TPipe, IconComponent, BreadcrumbComponent, RevealDirective, ValuesListComponent],
+  imports: [RouterLink, TPipe, IconComponent, BreadcrumbComponent, RevealDirective, ValuesListComponent, OrgChartComponent],
   template: `
     <div class="container">
       <header class="page-header">
-        <app-breadcrumb [items]="[{ label: 'La communauté' }]" />
+        <div class="page-top">
+          <app-breadcrumb [items]="[{ label: 'La communauté' }]" />
+          <div class="page-top__actions">
+            <a class="btn btn--sm" routerLink="/communaute" fragment="organigramme" (click)="toOrgChart()">
+              <app-icon name="users" [size]="16" /> Organigramme
+            </a>
+            <a class="btn btn--sm" routerLink="/compagnies"><app-icon name="flag" [size]="16" /> {{ 'nav.companies' | t }}</a>
+          </div>
+        </div>
         <p class="eyebrow" style="margin-top: var(--space-5)">Qui sommes-nous</p>
         <h1>La communauté</h1>
         @for (p of c.intro; track $index) {
@@ -82,6 +91,8 @@ import { ValuesListComponent } from '../../shared/values-list.component';
           </div>
           <a class="btn" routerLink="/compagnies">Découvrir les compagnies <app-icon name="arrow-right" [size]="16" /></a>
         </div>
+
+        <app-org-chart />
       </section>
 
       <section class="section section--tight" aria-labelledby="r-title">
@@ -98,6 +109,18 @@ import { ValuesListComponent } from '../../shared/values-list.component';
     </div>
   `,
   styles: `
+    .page-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+    }
+    .page-top__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
     .session {
       list-style: none;
       padding: 0;
@@ -199,6 +222,12 @@ import { ValuesListComponent } from '../../shared/values-list.component';
 })
 export class CommunityPage {
   protected readonly c = content;
+
+  /** Le routeur ne défile pas si l'URL est déjà `/communaute#organigramme` : on défile nous-mêmes. */
+  protected toOrgChart() {
+    document.getElementById('organigramme')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   constructor() {
     inject(SeoService).set({
       title: 'La communauté',

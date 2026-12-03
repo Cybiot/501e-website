@@ -1,0 +1,324 @@
+<a class="mp-back small" routerLink="/gestion/police-militaire/dossiers"><app-icon name="chevron-left" [size]="14" /> Tous les dossiers</a>
+
+@switch (state()) {
+  @case ('loading') {
+    <div class="stack" aria-busy="true">
+      <div class="skeleton" style="height: 140px"></div>
+      <div class="skeleton" style="height: 320px"></div>
+    </div>
+  }
+  @case ('notfound') {
+    <div class="empty">
+      <app-icon name="eye-off" [size]="32" />
+      <p>Dossier introuvable : ce membre n’existe pas ou a été supprimé.</p>
+    </div>
+  }
+  @case ('error') {
+    <div class="alert alert--danger" role="alert">
+      <app-icon name="alert-triangle" [size]="18" />
+      <span>Impossible de charger ce dossier.</span>
+      <button type="button" class="btn btn--sm" (click)="load()">Réessayer</button>
+    </div>
+  }
+  @case ('ready') {
+    @if (dossier(); as d) {
+      <!-- Identité -->
+      <section class="card mp-identity" aria-labelledby="mp-name">
+        <app-avatar [src]="d.member.avatarUrl" [name]="d.member.displayName" [size]="88" shape="square" />
+        <div class="mp-identity__body">
+          <p class="stamp">Dossier militaire</p>
+          <h1 id="mp-name" class="mp-identity__name">{{ d.member.fullName }}</h1>
+          <div class="row" style="gap: var(--space-2)">
+            @if (d.member.rank; as rank) {
+              <span class="badge badge--gold">
+                @if (rank.iconUrl) {
+                  <img [src]="rank.iconUrl" alt="" width="14" height="14" />
+                }
+                {{ rank.name }}
+              </span>
+            } @else {
+              <span class="badge">Sans grade</span>
+            }
+            @if (d.member.company; as co) {
+              <span class="badge badge--olive">{{ co.name }}{{ co.platoon ? ' · ' + co.platoon : '' }}</span>
+            }
+            @if (d.member.active) {
+              <span class="badge badge--success">Membre actif</span>
+            } @else {
+              <span class="badge badge--danger">Ancien membre{{ d.member.leftAt ? ' depuis le ' + (d.member.leftAt | date: 'dd/MM/yyyy') : '' }}</span>
+            }
+            @if (d.member.accountDeleted) {
+              <span class="badge" title="Compte supprimé sur le site : seul le dossier militaire est conservé.">Compte supprimé</span>
+            }
+            @if (d.member.unregistered) {
+              <span class="badge" title="Ne s'est jamais connecté au site : fiche créée depuis Discord (pseudo et rôles uniquement).">Non inscrit</span>
+            }
+          </div>
+          <dl class="mp-facts">
+            <div>
+              <dt>Arrivée</dt>
+              <dd>{{ d.member.joinedAt ? (d.member.joinedAt | date: 'dd/MM/yyyy') : '—' }}</dd>
+            </div>
+            <div>
+              <dt>Vu sur le site</dt>
+              <dd>{{ d.member.lastSeenAt ? (d.member.lastSeenAt | date: 'dd/MM/yyyy') : '—' }}</dd>
+            </div>
+            <div>
+              <dt>Events joués</dt>
+              <dd>{{ d.member.eventsCount }}</dd>
+            </div>
+            <div>
+              <dt>Médailles</dt>
+              <dd>{{ d.member.medalsTotal }}</dd>
+            </div>
+          </dl>
+        </div>
+        <div class="mp-identity__links">
+          @if (d.member.active) {
+            <a class="btn btn--ghost btn--sm" [routerLink]="['/membres', d.member.id]"><app-icon name="user" [size]="14" /> Fiche publique</a>
+          }
+        </div>
+      </section>
+
+      <div class="mp-layout">
+        <!-- Dossier -->
+        <section class="card" aria-labelledby="mp-record-title">
+          <div class="row row--between">
+            <h2 id="mp-record-title" class="card-title" style="margin: 0">Dossier ({{ d.entries.length }})</h2>
+            @if (!ownRecord()) {
+              <button type="button" class="btn btn--primary btn--sm" (click)="create()"><app-icon name="plus" [size]="14" /> Nouvelle affaire</button>
+            }
+          </div>
+          @if (ownRecord()) {
+            <p class="alert alert--info small" style="margin-top: var(--space-3)">
+              <app-icon name="lock" [size]="16" /> C’est ton propre dossier : il ne peut être tenu que par un autre membre du pôle.
+            </p>
+          }
+
+          @if (d.entries.length) {
+            <div class="mp-kind-filter" role="group" aria-label="Filtrer par type">
+              <button type="button" class="mp-chip" [class.active]="kindFilter() === null" (click)="kindFilter.set(null)">Tout · {{ d.entries.length }}</button>
+              @if (counts().open) {
+                <button type="button" class="mp-chip" [class.active]="kindFilter() === 'open'" [attr.aria-pressed]="kindFilter() === 'open'" (click)="kindFilter.set('open')">
+                  <app-icon name="clock" [size]="12" /> En cours · {{ counts().open }}
+                </button>
+              }
+              @for (k of kinds; track k) {
+                @if (counts()[k]) {
+                  <button type="button" class="mp-chip" [class.active]="kindFilter() === k" [attr.aria-pressed]="kindFilter() === k" (click)="kindFilter.set(k)">
+                    <app-icon [name]="labels[k].icon" [size]="12" /> {{ labels[k].plural }} · {{ counts()[k] }}
+                  </button>
+                }
+              }
+            </div>
+          }
+
+          <ol class="mp-timeline">
+            @for (e of entries(); track e.id) {
+              <li class="mp-entry" [class]="e.status === 'open' ? 'mp-entry--open' : 'mp-entry--' + e.kind">
+                <div class="mp-entry__head">
+                  @if (e.status === 'open') {
+                    <span class="badge badge--olive"><app-icon name="clock" [size]="12" /> En cours</span>
+                    <span class="small muted" [title]="'Qualification envisagée : ' + labels[e.kind].label">{{ labels[e.kind].label }} envisagé(e)</span>
+                  } @else {
+                    <span class="badge" [class]="labels[e.kind].badge"><app-icon [name]="labels[e.kind].icon" [size]="12" /> {{ labels[e.kind].label }}</span>
+                  }
+                  <time class="mono small" [attr.datetime]="e.occurredAt">{{ e.occurredAt | date: 'dd/MM/yyyy' }}</time>
+                  @if (!ownRecord()) {
+                    <span class="mp-entry__actions">
+                      @if (e.status === 'open') {
+                        <button type="button" class="btn btn--sm" (click)="edit(e, 'closed')"><app-icon name="check-circle" [size]="14" /> Clore</button>
+                      }
+                      <button type="button" class="btn btn--ghost btn--sm" (click)="edit(e)" [attr.aria-label]="'Modifier ' + e.title"><app-icon name="pencil" [size]="14" /></button>
+                      <button type="button" class="btn btn--ghost btn--sm" (click)="remove(e)" [attr.aria-label]="'Supprimer ' + e.title"><app-icon name="trash" [size]="14" /></button>
+                    </span>
+                  }
+                </div>
+                <h3 class="mp-entry__title">{{ e.title }}</h3>
+                @if (e.body) {
+                  <p class="mp-entry__body">{{ e.body }}</p>
+                }
+                @if (e.url) {
+                  <a class="small" [href]="e.url" target="_blank" rel="noopener noreferrer"><app-icon name="link" [size]="12" /> Pièce justificative</a>
+                }
+                <div class="mp-entry__foot">
+                  <p class="small muted mp-entry__meta">
+                    Ouverte par {{ e.author?.displayName ?? 'un ancien membre' }} le {{ e.createdAt | date: 'dd/MM/yyyy' }}
+                    @if (e.updatedAt !== e.createdAt) {
+                      · modifiée le {{ e.updatedAt | date: 'dd/MM/yyyy' }}
+                    }
+                  </p>
+                  <button
+                    type="button"
+                    class="btn btn--ghost btn--sm mp-entry__toggle"
+                    [attr.aria-expanded]="expanded().has(e.id)"
+                    [attr.aria-controls]="'thread-' + e.id"
+                    (click)="toggle(e.id)"
+                  >
+                    <app-icon name="message" [size]="14" />
+                    {{ e.messages.length }} message{{ e.messages.length > 1 ? 's' : '' }}
+                    @if (screenshots(e); as n) {
+                      · <app-icon name="image" [size]="14" /> {{ n }}
+                    }
+                    <app-icon [name]="expanded().has(e.id) ? 'chevron-down' : 'chevron-right'" [size]="14" />
+                  </button>
+                </div>
+                @if (expanded().has(e.id)) {
+                  <app-mp-thread
+                    [attr.id]="'thread-' + e.id"
+                    [entry]="e"
+                    [readonly]="ownRecord()"
+                    [meId]="meId()"
+                    (messagesChange)="setMessages(e.id, $event)"
+                  />
+                }
+              </li>
+            } @empty {
+              <li class="empty" style="padding: var(--space-5)">
+                <app-icon name="file-text" [size]="28" />
+                <p>Dossier vierge : aucune entrée.</p>
+              </li>
+            }
+          </ol>
+        </section>
+
+        <aside class="mp-side">
+          <!-- Discord -->
+          <section class="card" aria-labelledby="mp-discord-title">
+            <h2 id="mp-discord-title" class="card-title">Discord</h2>
+            @if (!d.discord.live) {
+              <p class="alert alert--warning small"><app-icon name="alert-triangle" [size]="16" /> Discord injoignable : rôles de la dernière synchronisation.</p>
+            } @else if (!d.discord.onServer) {
+              <p class="alert alert--warning small"><app-icon name="alert-triangle" [size]="16" /> N’est plus sur le serveur Discord.</p>
+            }
+            <dl class="mp-facts mp-facts--stack">
+              <div>
+                <dt>Pseudo</dt>
+                <dd>{{ d.discord.nickname }}</dd>
+              </div>
+              <div>
+                <dt>Identifiant</dt>
+                <dd>
+                  <button type="button" class="link-btn mono small" (click)="copy(d.member.discordId)" title="Copier l’identifiant">{{ d.member.discordId }}</button>
+                </dd>
+              </div>
+            </dl>
+            <h3 class="mp-subtitle">Rôles ({{ d.discord.roles.length }})</h3>
+            <ul class="mp-roles">
+              @for (r of d.discord.roles; track r.id) {
+                <li [title]="r.id"><span class="mp-roles__dot" [style.background]="roleColor(r.color)"></span>{{ r.name ?? r.id }}</li>
+              } @empty {
+                <li class="muted">Aucun rôle</li>
+              }
+            </ul>
+            <p class="field__hint">Lecture seule : le pseudo et les rôles se modifient sur Discord.</p>
+          </section>
+
+          <!-- Responsabilités -->
+          @if (d.member.responsibilities.length) {
+            <section class="card" aria-labelledby="mp-resp-title">
+              <h2 id="mp-resp-title" class="card-title">Responsabilités</h2>
+              <ul class="mp-plain">
+                @for (r of d.member.responsibilities; track r.id) {
+                  <li><app-icon [name]="r.kind === 'pole' ? 'shield' : 'flag'" [size]="14" /> {{ r.name }}</li>
+                }
+              </ul>
+            </section>
+          }
+
+          <!-- Médailles -->
+          <section class="card" aria-labelledby="mp-medals-title">
+            <h2 id="mp-medals-title" class="card-title">Médailles ({{ d.member.awards.length }})</h2>
+            <ul class="mp-medals">
+              @for (a of d.member.awards; track a.id) {
+                <li>
+                  <img class="medal-img" [src]="a.medal.imageUrl" [style.--medal-scale]="a.medal.imageScale / 100" alt="" width="48" height="24" />
+                  <div>
+                    <strong>{{ medalLabel(a.medal) }}</strong>
+                    <p class="small muted">« {{ a.reason }} »</p>
+                    <span class="small muted mono">{{ a.awardedAt | date: 'dd/MM/yyyy' }}{{ a.awardedBy ? ' · ' + a.awardedBy.displayName : '' }}</span>
+                  </div>
+                </li>
+              } @empty {
+                <li class="muted small">Aucune médaille.</li>
+              }
+            </ul>
+            @if (d.member.revokedAwardsCount) {
+              <p class="small muted">{{ d.member.revokedAwardsCount }} médaille{{ d.member.revokedAwardsCount > 1 ? 's' : '' }} retirée{{ d.member.revokedAwardsCount > 1 ? 's' : '' }} par le passé.</p>
+            }
+          </section>
+
+          <!-- Grades -->
+          <section class="card" aria-labelledby="mp-ranks-title">
+            <h2 id="mp-ranks-title" class="card-title">Historique des grades</h2>
+            <ol class="mp-plain">
+              @for (p of d.promotions; track p.id) {
+                <li>
+                  <span class="mono small">{{ p.promotedAt | date: 'dd/MM/yyyy' }}</span>
+                  {{ p.from?.abbreviation ?? '—' }} <app-icon name="arrow-right" [size]="12" /> <strong>{{ p.to?.name ?? '—' }}</strong>
+                </li>
+              } @empty {
+                <li class="muted small">Aucune promotion enregistrée.</li>
+              }
+            </ol>
+          </section>
+        </aside>
+      </div>
+    }
+  }
+}
+
+@if (editing(); as f) {
+  <div class="modal-backdrop" (click)="editing.set(null)">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="entry-form-title" (click)="$event.stopPropagation()">
+      <h2 id="entry-form-title">{{ f.id ? (f.status === 'closed' ? 'Clore ou modifier l’affaire' : 'Modifier l’affaire') : 'Nouvelle affaire au dossier' }}</h2>
+      <form class="orga-form" (submit)="$event.preventDefault(); save()">
+        <fieldset class="outcome-pick">
+          <legend>Statut</legend>
+          <label class="outcome-pick__item">
+            <input type="radio" name="status" [checked]="f.status === 'open'" (change)="patch({ status: 'open' })" />
+            <app-icon name="clock" [size]="14" /> En cours (fil d’enquête)
+          </label>
+          <label class="outcome-pick__item">
+            <input type="radio" name="status" [checked]="f.status === 'closed'" (change)="patch({ status: 'closed' })" />
+            <app-icon name="check-circle" [size]="14" /> Close (comptée au dossier)
+          </label>
+        </fieldset>
+        <fieldset class="outcome-pick">
+          <legend>{{ f.status === 'open' ? 'Qualification envisagée' : 'Nature retenue' }}</legend>
+          @for (k of kinds; track k) {
+            <label class="outcome-pick__item">
+              <input type="radio" name="kind" [checked]="f.kind === k" (change)="patch({ kind: k })" />
+              <app-icon [name]="labels[k].icon" [size]="14" /> {{ labels[k].label }}
+            </label>
+          }
+        </fieldset>
+        <div class="field">
+          <label for="entry-title">Intitulé</label>
+          <input id="entry-title" class="input" required minlength="3" maxlength="120" name="title" placeholder="Ex. Comportement anti-jeu en opération" [ngModel]="f.title" (ngModelChange)="patch({ title: $event })" />
+        </div>
+        <div class="field">
+          <label for="entry-date">Date des faits</label>
+          <input id="entry-date" class="input" type="date" required name="date" style="max-width: 200px" [ngModel]="f.date" (ngModelChange)="patch({ date: $event })" />
+        </div>
+        <div class="field">
+          <label for="entry-body">{{ f.status === 'closed' ? 'Conclusion (facultatif)' : 'Résumé (facultatif)' }}</label>
+          <textarea id="entry-body" class="textarea" rows="5" maxlength="4000" name="body" [ngModel]="f.body" (ngModelChange)="patch({ body: $event })"></textarea>
+        </div>
+        <div class="field">
+          <label for="entry-url">Pièce justificative (lien, facultatif)</label>
+          <input id="entry-url" class="input" type="url" maxlength="500" name="url" placeholder="https://…" [ngModel]="f.url" (ngModelChange)="patch({ url: $event })" />
+        </div>
+        <div class="modal__actions">
+          <button type="button" class="btn btn--ghost" (click)="editing.set(null)">Annuler</button>
+          <button type="submit" class="btn btn--primary" [disabled]="saving() || f.title.trim().length < 3 || !f.date">
+            @if (saving()) {
+              <app-icon name="loader" class="spin" [size]="14" />
+            }
+            {{ f.id ? 'Enregistrer' : f.status === 'open' ? 'Ouvrir l’affaire' : 'Ajouter au dossier' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}

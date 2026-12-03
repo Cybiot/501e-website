@@ -131,3 +131,11 @@
 .badge--company img {
   object-fit: contain;
 }
+
+/* Popup de l'organigramme : pas de marge haute ni de photo collante (le défilement est celui de la popup). */
+.is-embedded .profile {
+  padding-top: 0;
+}
+.is-embedded .profile__photo {
+  position: static;
+}

@@ -11,8 +11,11 @@ import { audit } from '../lib/audit.js';
 import { randomToken } from '../lib/crypto.js';
 import { notFound } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
+import { managementAccess } from '../lib/management.js';
+import { isMemberStatus } from '../lib/member-status.js';
 import { getSettings } from '../lib/settings.js';
 import { stripRankPrefix } from '../lib/rank-prefix.js';
+import { isRecruit } from '../lib/training.js';
 import { parse } from '../lib/validate.js';
 
 export const authRouter = Router();
@@ -39,7 +42,8 @@ authRouter.get('/me', async (req, res) => {
   }
   const settings = await getSettings();
   const u = req.user;
-  const isMember = u.status === 'member' || u.status === 'admin';
+  // Prison militaire : accès d'un visiteur (ni consentement, ni gestion).
+  const isMember = isMemberStatus(u.status);
   const consentRequired = isMember && (!u.consentAcceptedAt || u.consentVersion !== settings.consentVersion);
   res.json({
     user: {
@@ -50,6 +54,10 @@ authRouter.get('/me', async (req, res) => {
     },
     // « none » = connecté non-membre : traité exactement comme un visiteur.
     status: u.status,
+    // Pages de gestion des pôles accessibles (menu outils du header).
+    management: isMember ? await managementAccess(u.id) : { etatMajor: false, poles: [] },
+    // Pvt du camp Toccoa : page « Ma progression » dans le menu.
+    recruit: isMember && (await isRecruit(u.id)),
     consentRequired,
     consent: consentRequired ? { version: settings.consentVersion, text: settings.consentText } : null,
   });
@@ -61,10 +69,18 @@ authRouter.get('/me', async (req, res) => {
  */
 async function completeLogin(req: Request, res: Response, identity: OAuthIdentity, redirect: string | null) {
   const existing = await prisma.user.findUnique({ where: { discordId: identity.discordId } });
+  // Retour d'une personne dont le compte a été supprimé : sa fiche d'archive (dossier militaire) redevient
+  // son compte, repartant des valeurs par défaut (consentements à redonner).
+  const reactivation = existing?.deletedAt
+    ? { deletedAt: null, publicProfileEnabled: true, inactivityNotifiedAt: null }
+    : {};
+  // Première connexion d'un membre dont la fiche a été créée depuis Discord (médaille, grade, dossier) :
+  // il la reprend telle quelle, avec les valeurs par défaut d'un nouveau compte (consentement à donner).
+  const claim = existing?.unclaimed ? { unclaimed: false, publicProfileEnabled: true } : {};
   const user = existing
     ? await prisma.user.update({
         where: { id: existing.id },
-        data: { displayName: identity.displayName, discordAvatarUrl: identity.avatarUrl, lastLoginAt: new Date() },
+        data: { ...reactivation, ...claim, displayName: identity.displayName, discordAvatarUrl: identity.avatarUrl, lastLoginAt: new Date() },
       })
     : await prisma.user.create({
         data: {
@@ -77,7 +93,7 @@ async function completeLogin(req: Request, res: Response, identity: OAuthIdentit
   const synced = (await applyMemberInfo(identity.discordId, identity.member)) ?? user;
   await createSession(res, user.id);
   await audit({ action: 'auth.login', actorId: user.id, req, metadata: { status: synced.status } });
-  const isMember = synced.status !== 'none';
+  const isMember = isMemberStatus(synced.status);
   // Première connexion d'un membre : direction « Mon profil » (modale de consentement).
   const target = isMember && !synced.consentAcceptedAt ? '/profil' : (redirect ?? '/');
   return target;
@@ -154,7 +170,9 @@ authRouter.get('/demo/accounts', async (_req, res) => {
       discordId: u.discordId,
       displayName: u.displayName,
       avatarUrl: u.discordAvatarUrl,
-      status: u.discordRoleIds.includes(MOCK_ROLES.admin.id)
+      status: u.discordRoleIds.includes(MOCK_ROLES.prison.id)
+        ? 'jailed'
+        : u.discordRoleIds.includes(MOCK_ROLES.admin.id)
         ? 'admin'
         : u.discordRoleIds.includes(MOCK_ROLES.member.id)
           ? 'member'
@@ -171,7 +189,8 @@ authRouter.post('/demo/login', authLimiter, async (req, res) => {
     req.body,
   );
   const user = await prisma.user.findUnique({ where: { discordId: body.discordId } });
-  if (!user || user.deletedAt) throw notFound('Compte de démonstration introuvable.');
+  // Une fiche d'archive (compte supprimé, dossier militaire conservé) se reconnecte comme sur Discord.
+  if (!user) throw notFound('Compte de démonstration introuvable.');
   const identity: OAuthIdentity = {
     discordId: user.discordId,
     displayName: user.displayName,

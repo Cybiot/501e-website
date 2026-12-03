@@ -248,7 +248,7 @@
   <div class="modal-backdrop" (click)="confirmDelete.set(false)">
     <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="del-title" (click)="$event.stopPropagation()">
       <h2 id="del-title">Supprimer ton compte ?</h2>
-      <p>Ton profil, ta phrase, tes images, tes villes et tes décorations seront <strong>définitivement supprimés</strong> du site. Le journal d'activité sera anonymisé. Tes rôles Discord ne sont pas modifiés.</p>
+      <p>Ton profil, ta phrase, tes images, tes villes et tes décorations seront <strong>définitivement supprimés</strong> du site. Le journal d'activité sera anonymisé. Tes rôles Discord ne sont pas modifiés. Un éventuel dossier militaire est conservé pour la modération de la communauté, rattaché à ton identifiant Discord.</p>
       <div class="field">
         <label for="del-confirm">Tape <strong class="mono">SUPPRIMER</strong> pour confirmer</label>
         <input id="del-confirm" class="input" [(ngModel)]="deleteConfirmText" autocomplete="off" />

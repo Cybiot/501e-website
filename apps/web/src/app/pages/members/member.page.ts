@@ -25,6 +25,8 @@ export class MemberPage {
   private readonly server = isPlatformServer(inject(PLATFORM_ID));
 
   readonly id = input.required<string>();
+  /** Affichée dans une popup (organigramme) : ni fil d'Ariane, ni partage, ni SEO. */
+  readonly embedded = input(false);
   protected readonly member = signal<MemberDetail | null>(null);
   protected readonly state = signal<'loading' | 'ready' | 'notfound' | 'error'>('loading');
   protected readonly openAward = signal<string | null>(null);
@@ -60,6 +62,7 @@ export class MemberPage {
       const m = await this.api.get<MemberDetail>(`/members/${encodeURIComponent(id)}`);
       this.member.set(m);
       this.state.set('ready');
+      if (this.embedded()) return;
       this.seo.set({
         title: m.displayName,
         description: `${m.rank?.name ?? 'Membre'} de la 501e${m.awards.length ? ` · ${m.awards.length} décoration(s)` : ''}${m.tagline ? ` — « ${m.tagline} »` : ''}`,
@@ -70,6 +73,7 @@ export class MemberPage {
     } catch (err) {
       const status = (err as ApiError).status;
       this.state.set(status === 404 ? 'notfound' : 'error');
+      if (this.embedded()) return;
       if (this.server && this.responseInit) this.responseInit.status = status === 404 ? 404 : 500;
       this.seo.set({ title: t('members.title'), path: `/membres/${id}`, noindex: true });
     }

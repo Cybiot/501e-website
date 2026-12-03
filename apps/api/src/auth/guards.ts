@@ -1,12 +1,14 @@
 import type { RequestHandler } from 'express';
 import { forbidden, unauthorized } from '../lib/errors.js';
+import { canManagePole, managementAccess } from '../lib/management.js';
+import { isMemberStatus } from '../lib/member-status.js';
 import { getSettings } from '../lib/settings.js';
 import { refreshUserRoles } from './sync.js';
 
+export { isMemberStatus };
+
 /** Durée de validité de la copie locale des rôles avant revérification auprès de Discord. */
 const ROLE_CACHE_MS = 5 * 60 * 1000;
-
-export const isMemberStatus = (s: string | undefined) => s === 'member' || s === 'admin';
 
 async function ensureFreshStatus(req: Parameters<RequestHandler>[0]) {
   const user = req.user!;
@@ -44,6 +46,25 @@ export const requireMember =
         if (!req.user.consentAcceptedAt || req.user.consentVersion !== consentVersion) {
           return next(forbidden('Consentement requis.', 'CONSENT_REQUIRED'));
         }
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+
+/**
+ * Gestion d'un pôle : membres du pôle et état-major uniquement.
+ * À placer après requireMember() ; sans `pole`, le pôle est lu dans req.params.pole.
+ */
+export const requirePoleAccess =
+  (pole?: string): RequestHandler =>
+  async (req, _res, next) => {
+    try {
+      if (!req.user) return next(unauthorized());
+      const slug = pole ?? String(req.params['pole'] ?? '');
+      if (!canManagePole(await managementAccess(req.user.id), slug)) {
+        return next(forbidden('Réservé aux membres de ce pôle et à l’état-major.'));
       }
       next();
     } catch (err) {

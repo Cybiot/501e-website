@@ -25,6 +25,15 @@ import { IconComponent } from './shared/icon.component';
         </div>
       </div>
     }
+    @if (auth.isJailed()) {
+      <!-- Prison militaire : fiche toujours affichée, mais accès d'un visiteur. -->
+      <div class="outsider-banner" role="status">
+        <div class="container row">
+          <app-icon name="lock" [size]="16" />
+          <span>{{ 'jailed.banner' | t }}</span>
+        </div>
+      </div>
+    }
     <main id="contenu" tabindex="-1">
       <router-outlet />
     </main>

@@ -8,15 +8,17 @@ export const MOCK_ROLES = {
   recruit: { id: 'mock-role-recrue', name: 'Recrue', color: 0x8a8f80 },
   /** Anciens membres : associé au grade « Vet. », donne les mêmes accès que « 501e ». */
   veteran: { id: 'mock-role-veteran', name: 'Vétéran', color: 0x7a6a4f },
+  /** Donné par la police militaire à la place de « 501e » : fiche visible, accès d'un visiteur. */
+  prison: { id: 'mock-role-prison', name: 'Prison militaire', color: 0x8b2e2e },
 } as const;
 
 export const MOCK_RANK_ROLES = [
   { key: 'pvt', id: 'mock-rank-pvt', name: 'Private' },
   { key: 'pfc', id: 'mock-rank-pfc', name: 'Private First Class' },
   { key: 'cpl', id: 'mock-rank-cpl', name: 'Corporal' },
-  { key: 't5', id: 'mock-rank-t5', name: 'Technician Fifth Grade' },
-  { key: 't4', id: 'mock-rank-t4', name: 'Technician Fourth Grade' },
-  { key: 't3', id: 'mock-rank-t3', name: 'Technician Third Grade' },
+  { key: 't5', id: 'mock-rank-t5', name: 'Corporal Tech' },
+  { key: 't4', id: 'mock-rank-t4', name: 'Sergeant Tech' },
+  { key: 't3', id: 'mock-rank-t3', name: 'Staff Sergeant Tech' },
   { key: 'sgt', id: 'mock-rank-sgt', name: 'Sergeant' },
   { key: 'ssgt', id: 'mock-rank-ssgt', name: 'Staff Sergeant' },
   { key: 'sfc', id: 'mock-rank-sfc', name: 'Sergeant First Class' },
@@ -50,15 +52,42 @@ export const MOCK_COMPANY_ROLES = [
 ] as const;
 
 /**
- * Rôles de platoon (compagnie par slug). « 1st Platoon » et « 2nd Platoon » sont partagés entre
- * compagnies, comme sur le serveur. Les instructeurs Toccoa réutilisent le rôle Staff Toccoa.
+ * Rôles de platoon (compagnie par slug), comme sur le serveur : 3 platoons pour Blood Wall et
+ * Steel Hawk, 1 pour Sledge Hammer, une seule liste de recrues pour Toccoa. « 1st Platoon » est
+ * partagé entre compagnies. Les instructeurs Toccoa réutilisent le rôle Staff Toccoa.
  */
 export const MOCK_PLATOON_ROLES = [
   { slug: 'steel-hawk', platoon: "Platoon d'assaut", id: 'mock-platoon-sh-assaut', name: "Steel Hawk - Platoon d'assaut" },
   { slug: 'steel-hawk', platoon: 'Platoon de soutien', id: 'mock-platoon-sh-soutien', name: 'Steel Hawk - Platoon de soutien' },
+  { slug: 'steel-hawk', platoon: 'Platoon de reconnaissance', id: 'mock-platoon-sh-recon', name: 'Steel Hawk - Platoon de reconnaissance' },
   { slug: 'blood-wall', platoon: '1st Platoon', id: 'mock-platoon-1', name: '1st Platoon' },
   { slug: 'blood-wall', platoon: '2nd Platoon', id: 'mock-platoon-2', name: '2nd Platoon' },
+  { slug: 'blood-wall', platoon: '3rd Platoon', id: 'mock-platoon-3', name: '3rd Platoon' },
   { slug: 'sledge-hammer', platoon: '1st Platoon', id: 'mock-platoon-1', name: '1st Platoon' },
-  { slug: 'sledge-hammer', platoon: '2nd Platoon', id: 'mock-platoon-2', name: '2nd Platoon' },
   { slug: 'camp-toccoa', platoon: 'Recrues', id: 'mock-platoon-toccoa-recrues', name: 'Toccoa - Recrues' },
+] as const;
+
+/** Membres du serveur fictif qui ne se sont jamais connectés au site (démo du mode dégradé). */
+export const MOCK_GUILD_ONLY_MEMBERS = [
+  {
+    discordId: 'mock-guild-renard',
+    displayName: 'Renard',
+    avatarUrl: null,
+    roles: [MOCK_ROLES.member.id, 'mock-rank-pfc'],
+    joinedAt: new Date('2025-03-14T00:00:00Z'),
+  },
+  {
+    discordId: 'mock-guild-mistral',
+    displayName: 'Mistral',
+    avatarUrl: null,
+    roles: [MOCK_ROLES.member.id, 'mock-rank-cpl'],
+    joinedAt: new Date('2024-11-02T00:00:00Z'),
+  },
+  {
+    discordId: 'mock-guild-visiteur',
+    displayName: 'Visiteur Curieux',
+    avatarUrl: null,
+    roles: [],
+    joinedAt: new Date('2026-10-20T00:00:00Z'),
+  },
 ] as const;

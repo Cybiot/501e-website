@@ -2,6 +2,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { computed, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Api } from './api.service';
+import { MANAGEMENT_POLES } from './management-poles';
 import { Me } from './models';
 
 /** État de connexion (signal) partagé par toute l'application. */
@@ -22,11 +23,25 @@ export class AuthService {
   readonly isAdmin = computed(() => this.status() === 'admin');
   readonly isLoggedIn = computed(() => this.me().user !== null);
   readonly isOutsider = computed(() => this.status() === 'none');
+  /** En prison militaire : traité comme un visiteur jusqu'à sa libération. */
+  readonly isJailed = computed(() => this.status() === 'jailed');
   readonly consentRequired = computed(() => Boolean(this.me().consentRequired));
+
+  /** Pôles dont l'utilisateur peut ouvrir la page de gestion (tous pour l'état-major). */
+  readonly managedPoles = computed(() => {
+    const m = this.me().management;
+    if (!this.isMember() || !m) return [];
+    return MANAGEMENT_POLES.filter((p) => m.etatMajor || m.poles.includes(p.slug));
+  });
+  /** Pvt du camp Toccoa : page « Ma progression » dans le menu. */
+  readonly isRecruit = computed(() => this.isMember() && Boolean(this.me().recruit));
+  canManagePole(slug: string) {
+    return this.managedPoles().some((p) => p.slug === slug);
+  }
 
   /** Libellé du badge de statut (menu utilisateur). */
   readonly statusLabel = computed(() =>
-    this.isAdmin() ? 'Admin' : this.isMember() ? 'Membre' : 'Visiteur',
+    this.isAdmin() ? 'Admin' : this.isMember() ? 'Membre' : this.isJailed() ? 'Prison militaire' : 'Visiteur',
   );
 
   load(force = false): Promise<Me> {

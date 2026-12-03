@@ -1,7 +1,9 @@
-<div class="container">
-  <div class="page-header" style="padding-bottom: 0">
-    <app-breadcrumb [items]="[{ label: 'Membres', link: '/membres' }, { label: member()?.displayName ?? '…' }]" />
-  </div>
+<div [class.container]="!embedded()" [class.is-embedded]="embedded()">
+  @if (!embedded()) {
+    <div class="page-header" style="padding-bottom: 0">
+      <app-breadcrumb [items]="[{ label: 'Membres', link: '/membres' }, { label: member()?.displayName ?? '…' }]" />
+    </div>
+  }
 
   @switch (state()) {
     @case ('loading') {
@@ -121,9 +123,11 @@
               </section>
             }
 
-            <button type="button" class="btn btn--sm" (click)="share()" style="margin-top: var(--space-5)">
-              <app-icon name="link" [size]="14" /> {{ 'members.share' | t }}
-            </button>
+            @if (!embedded()) {
+              <button type="button" class="btn btn--sm" (click)="share()" style="margin-top: var(--space-5)">
+                <app-icon name="link" [size]="14" /> {{ 'members.share' | t }}
+              </button>
+            }
           </div>
         </article>
       }

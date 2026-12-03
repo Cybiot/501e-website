@@ -1,0 +1,229 @@
+/* Gestion du pôle Staff Toccoa (complète admin.css). */
+.tc-intro {
+  margin-top: 0;
+}
+.tc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+.tc-toolbar .input-icon {
+  flex: 1 1 240px;
+}
+
+/* --- Évaluation des Pvt --- */
+.tc-recruits {
+  display: grid;
+  gap: var(--space-4);
+}
+.tc-recruit {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: var(--space-4);
+}
+.tc-recruit__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.tc-recruit__name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.tc-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.tc-progress__bar {
+  width: 96px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.tc-progress__bar span {
+  display: block;
+  height: 100%;
+  background: var(--olive-text);
+}
+.tc-aptitudes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+.tc-aptitude {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+}
+.tc-aptitude--acquired {
+  border-color: var(--olive-text);
+}
+.tc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tc-status:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.tc-status--acquired {
+  border-color: var(--olive-text);
+  color: var(--olive-text);
+  font-weight: 600;
+}
+
+/* --- Cycle de formation --- */
+.tc-stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.tc-stage {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.tc-stage--current {
+  border-color: var(--gold);
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+.tc-stage--done {
+  opacity: 0.75;
+}
+.tc-stage__num {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.tc-stage--current .tc-stage__num {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.tc-stage--done .tc-stage__num {
+  border-color: var(--olive-text);
+  color: var(--olive-text);
+}
+.tc-stage__body {
+  flex: 1;
+  min-width: 0;
+}
+.tc-stage__body h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-md, 1rem);
+}
+.tc-stage__body p {
+  margin: 0;
+}
+.tc-stage__points {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* --- Liste des aptitudes --- */
+.tc-list {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.tc-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+.tc-list li + li {
+  border-top: 1px solid var(--border);
+}
+.tc-list__pos {
+  width: 2ch;
+  text-align: right;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.tc-list__name {
+  flex: 1;
+  min-width: 0;
+}
+.tc-list__name .input {
+  width: 100%;
+}
+.tc-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.tc-add .input {
+  flex: 1 1 260px;
+}
+.flip {
+  transform: rotate(180deg);
+}
+
+/* --- Informations et gestion des entraînements --- */
+.tc-section + .tc-section {
+  margin-top: var(--space-7, 3rem);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+.tc-staff-text {
+  white-space: pre-line;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+.tc-stage__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.tc-stage__tools {
+  display: inline-flex;
+  gap: var(--space-1);
+}

@@ -7,9 +7,13 @@ import { config } from '../config.js';
 import { prisma } from '../db.js';
 import { notFound } from '../lib/errors.js';
 import { notifyAdmins } from '../lib/notify.js';
+import { buildOrgChart } from '../lib/org-chart.js';
 import {
   avatarOf,
+  COMMAND_ROLES,
+  type CommandRole,
   isStaffRank,
+  TOCCOA_SLUG,
   inPlatoon,
   loadCompanyIndex,
   loadSharedPlatoonRoles,
@@ -24,12 +28,13 @@ import {
 import { stripRankPrefix } from '../lib/rank-prefix.js';
 import { getSettings } from '../lib/settings.js';
 import { parse } from '../lib/validate.js';
+import { LISTED_STATUSES } from '../lib/member-status.js';
 
 export const publicRouter = Router();
 
 /** Condition « membre visible » selon qui regarde (RGPD : profil masquable au public). */
 export const visibleMembersWhere = (viewerIsMember: boolean): Prisma.UserWhereInput => ({
-  status: { in: ['member', 'admin'] },
+  status: { in: LISTED_STATUSES },
   deletedAt: null,
   ...(viewerIsMember ? {} : { publicProfileEnabled: true }),
 });
@@ -80,7 +85,10 @@ publicRouter.get('/members', async (req, res) => {
     ...visibleMembersWhere(isMemberStatus(req.user?.status)),
     ...(q.q ? { displayName: { contains: q.q, mode: 'insensitive' } } : {}),
     ...(q.rank ? { rankId: q.rank } : {}),
-    ...(q.responsibility ? { responsibilities: { some: { responsibilityId: q.responsibility } } } : {}),
+    // Titulaires de la responsabilité, et responsable du pôle (même sans son rôle Discord).
+    ...(q.responsibility
+      ? { OR: [{ responsibilities: { some: { responsibilityId: q.responsibility } } }, { ledPoles: { some: { id: q.responsibility } } }] }
+      : {}),
     ...(q.medal ? { awards: { some: { medalId: q.medal, ...officialAward } } } : {}),
   };
   // Volume attendu : quelques centaines de membres → tri en mémoire, simple et lisible.
@@ -140,16 +148,10 @@ publicRouter.get('/members/:id', async (req, res) => {
   res.json(presentMemberDetail(user, await loadCompanyIndex()));
 });
 
-/** Responsabilités de commandement, reconnues par leur nom (« CO - Commanding Officer »…). */
-const COMMAND_ROLES = [
-  { key: 'co', pattern: /commanding officer/i },
-  { key: 'xo', pattern: /executive officer/i },
-  { key: 'pl', pattern: /platoon leader/i },
-] as const;
-type CommandRole = (typeof COMMAND_ROLES)[number]['key'];
-
-/** Le camp Toccoa n'a pas de « Commandement » : ses CO/XO sont rangés avec les instructeurs. */
-const TOCCOA_SLUG = 'camp-toccoa';
+/** Organigramme du régiment (page « La communauté ») : même contenu pour tous les visiteurs. */
+publicRouter.get('/org-chart', async (_req, res) => {
+  res.json(await buildOrgChart());
+});
 
 /**
  * Effectif d'une compagnie, groupé pour la barre latérale : commandement (CO puis XO, toujours
@@ -186,6 +188,8 @@ publicRouter.get('/companies/:slug', async (req, res) => {
           rank: true,
           profile: { include: { customImage: true } },
           responsibilities: { include: { responsibility: true } },
+          // Pôles dirigés (choisis dans les paramètres), affichés à l'État-major.
+          ledPoles: { where: { kind: 'pole' }, select: { name: true }, orderBy: [{ order: 'asc' }, { name: 'asc' }] },
         },
       })
     : [];
@@ -215,12 +219,17 @@ publicRouter.get('/companies/:slug', async (req, res) => {
       members: [] as typeof users,
     },
   ];
-  // Camp Toccoa : seulement « Instructeurs » (CO, XO et PL compris) et « Recrues » (membres sans platoon compris).
+  // Camp Toccoa : le commandement (CO, XO) et les « Recrues » (membres sans platoon compris).
+  // Les instructeurs (Staff Toccoa) ont leur propre page de pôle : ils n'apparaissent pas ici.
   const toccoa = company.slug === TOCCOA_SLUG;
   const platoonNamed = (name: string) =>
     company.platoons.find((p) => p.name.localeCompare(name, 'fr', { sensitivity: 'base' }) === 0);
   const instructors = toccoa ? platoonNamed('Instructeurs') : undefined;
   const recruits = toccoa ? platoonNamed('Recrues') : undefined;
+  const isToccoaStaff = (u: (typeof users)[number]) =>
+    (!!instructors?.discordRoleId && u.discordRoleIds.includes(instructors.discordRoleId)) ||
+    u.responsibilities.some((r) => r.responsibility.kind === 'pole' && /toccoa/i.test(r.responsibility.name));
+  if (toccoa) users.splice(0, users.length, ...users.filter((u) => !isToccoaStaff(u)));
   for (const u of users) {
     if (company.headquarters) {
       // État-major : le commandement (Lt.Col, Col), puis les chefs de pôle.
@@ -230,9 +239,7 @@ publicRouter.get('/companies/:slug', async (req, res) => {
     const command = commandOf(u);
     const platoon = company.platoons.find((p) => inPlatoon(u.discordRoleIds, company, p, shared));
     const groupId =
-      command && instructors
-        ? instructors.id
-        : command === 'co' || command === 'xo'
+      command === 'co' || command === 'xo'
           ? 'command'
           : (platoon?.id ?? recruits?.id ?? 'other');
     groups.find((g) => g.id === groupId)!.members.push(u);
@@ -253,6 +260,7 @@ publicRouter.get('/companies/:slug', async (req, res) => {
           avatarUrl: avatarOf(u),
           rank: presentRank(u.rank),
           command: commandOf(u),
+          poles: company.headquarters ? u.ledPoles.map((p) => p.name) : [],
         })),
       })),
   });
@@ -319,4 +327,61 @@ publicRouter.get('/join', joinLimiter, async (req, res) => {
 publicRouter.post('/join-click', joinLimiter, async (req, res) => {
   const url = await handleJoin(req);
   res.json({ url: url || null });
+});
+
+// --- Pôles (affichés avec l'État-major et le camp Toccoa sur la page des compagnies) ----------
+
+/** Membres visibles d'un pôle : titulaires (rôle Discord) et son responsable. */
+const poleMembersWhere = (req: Request, pole: { id: string; leaderId: string | null }): Prisma.UserWhereInput => ({
+  ...visibleMembersWhere(isMemberStatus(req.user?.status)),
+  OR: [
+    { responsibilities: { some: { responsibilityId: pole.id } } },
+    ...(pole.leaderId ? [{ id: pole.leaderId }] : []),
+  ],
+});
+
+publicRouter.get('/poles', async (req, res) => {
+  const poles = await prisma.responsibility.findMany({
+    where: { kind: 'pole' },
+    orderBy: [{ order: 'asc' }, { name: 'asc' }],
+    select: { id: true, name: true, description: true, leaderId: true },
+  });
+  const counts = await Promise.all(poles.map((p) => prisma.user.count({ where: poleMembersWhere(req, p) })));
+  res.json(poles.map(({ leaderId: _, ...p }, i) => ({ ...p, memberCount: counts[i] })));
+});
+
+/** Effectif d'un pôle : le responsable en tête (« Responsable »), puis les membres par grade. */
+publicRouter.get('/poles/:id', async (req, res) => {
+  const id = parse(z.string().min(1).max(40), req.params.id);
+  const pole = await prisma.responsibility.findFirst({ where: { id, kind: 'pole' } });
+  if (!pole) throw notFound('Pôle introuvable.');
+  const users = await prisma.user.findMany({
+    where: poleMembersWhere(req, pole),
+    include: { rank: true, profile: { include: { customImage: true } } },
+  });
+  users.sort(
+    (a, b) =>
+      rankSortKey(b.rank) - rankSortKey(a.rank) ||
+      stripRankPrefix(a.displayName).localeCompare(stripRankPrefix(b.displayName), 'fr', { sensitivity: 'base' }),
+  );
+  const present = (u: (typeof users)[number]) => ({
+    id: u.id,
+    displayName: stripRankPrefix(u.displayName),
+    avatarUrl: avatarOf(u),
+    rank: presentRank(u.rank),
+    command: null,
+    poles: [],
+    lead: u.id === pole.leaderId,
+  });
+  const groups = [
+    { id: 'lead', name: 'Responsable', members: users.filter((u) => u.id === pole.leaderId) },
+    { id: 'members', name: 'Membres', members: users.filter((u) => u.id !== pole.leaderId) },
+  ];
+  res.json({
+    id: pole.id,
+    name: pole.name,
+    description: pole.description,
+    memberCount: users.length,
+    groups: groups.filter((g) => g.members.length).map((g) => ({ ...g, members: g.members.map(present) })),
+  });
 });

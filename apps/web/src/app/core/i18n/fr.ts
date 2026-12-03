@@ -13,9 +13,10 @@ export const fr = {
   nav: {
     home: 'Accueil',
     community: 'La communauté',
-    companies: 'Les compagnies',
+    companies: 'Compagnies & Pôles',
     regiment: 'Histoire du régiment',
     members: 'Membres',
+    events: 'Events',
     join: 'Rejoindre',
     map: 'Carte',
     profile: 'Mon profil',
@@ -34,6 +35,7 @@ export const fr = {
   admin: {
     dashboard: 'Tableau de bord',
     awards: 'Attribution des médailles',
+    memberAwards: 'Médailles d’un membre',
     catalog: 'Catalogue des médailles',
     ranks: 'Promotions et grades',
     moderation: 'Modération',
@@ -64,6 +66,9 @@ export const fr = {
   outsider: {
     banner: 'Tu n’es pas encore membre de la 501e — rejoins-nous !',
     link: 'Comment rejoindre',
+  },
+  jailed: {
+    banner: 'Tu es en prison militaire : l’espace membre t’est fermé jusqu’à ta libération.',
   },
   members: {
     title: 'Les membres',

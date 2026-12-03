@@ -56,6 +56,8 @@ app.use(
             imgSrc: ["'self'", 'data:', 'blob:', 'https://cdn.discordapp.com', tileOrigin()].filter(Boolean),
             fontSrc: ["'self'"],
             connectSrc: ["'self'"],
+            // Vidéos d'event intégrées (fiche event).
+            frameSrc: ['https://www.youtube-nocookie.com', 'https://player.twitch.tv', 'https://clips.twitch.tv'],
             objectSrc: ["'none'"],
             baseUri: ["'self'"],
             frameAncestors: ["'none'"],

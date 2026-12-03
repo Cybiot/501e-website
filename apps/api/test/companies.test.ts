@@ -111,7 +111,7 @@ describe('Compagnies', () => {
     expect(members.map((m: { id: string }) => m.id)).not.toContain(outsider!.id);
   });
 
-  it('camp Toccoa : CO/XO avec les instructeurs, membres sans platoon avec les recrues', async () => {
+  it('camp Toccoa : sans les Staff Toccoa, membres sans platoon avec les recrues', async () => {
     await prisma.company.create({
       data: {
         slug: 'camp-toccoa',
@@ -125,19 +125,24 @@ describe('Compagnies', () => {
         },
       },
     });
-    const [co, xo, instructor, recruit, loose] = await Promise.all(Array.from({ length: 5 }, () => createUser('member')));
+    const [co, xo, instructor, staffCo, recruit, loose] = await Promise.all(Array.from({ length: 6 }, () => createUser('member')));
     await giveRoles(co!.id, ['role-toccoa'], { responsibility: 'CO - Commanding Officer' });
     await giveRoles(xo!.id, ['role-toccoa'], { responsibility: 'XO - Executive Officer' });
     await giveRoles(instructor!.id, ['role-staff-toccoa']);
+    await giveRoles(staffCo!.id, ['role-toccoa', 'role-staff-toccoa']);
     await giveRoles(recruit!.id, ['role-toccoa', 'role-recrues']);
     await giveRoles(loose!.id, ['role-toccoa']);
 
     const res = await request(app).get('/api/companies/camp-toccoa');
     type Group = { name: string; members: { id: string }[] };
     expect(res.body.groups.map((g: Group) => [g.name, g.members.map((m) => m.id)])).toEqual([
-      ['Instructeurs', [co!.id, xo!.id, instructor!.id]],
+      ['Commandement', [co!.id, xo!.id]],
       ['Recrues', expect.arrayContaining([recruit!.id, loose!.id])],
     ]);
+    const ids = res.body.groups.flatMap((g: Group) => g.members.map((m) => m.id));
+    expect(ids).not.toContain(instructor!.id);
+    expect(ids).not.toContain(staffCo!.id);
+    expect(res.body.memberCount).toBe(4);
   });
 
   it('rôle de platoon partagé entre compagnies : le platoon se déduit du rôle de la compagnie', async () => {
@@ -253,5 +258,85 @@ describe('Compagnies', () => {
 
     expect((await a.delete(`/api/admin/platoons/${created.body.id}`)).status).toBe(204);
     expect(await prisma.platoon.count()).toBe(0);
+  });
+});
+
+describe('Chefs de pôle', () => {
+  beforeEach(resetDb);
+
+  it("l'admin désigne un chef de pôle, affiché sur la page de l'État-major", async () => {
+    const hq = await prisma.company.create({
+      data: { slug: 'etat-major', name: 'État-major', discordRoleId: 'role-em', headquarters: true },
+    });
+    const [recruteur, pl] = await Promise.all([
+      prisma.responsibility.create({ data: { name: 'Recruteur', description: '', kind: 'pole' } }),
+      prisma.responsibility.create({ data: { name: 'PL - Platoon Leader', description: '', kind: 'hierarchy' } }),
+    ]);
+    const [admin, chef, visitor] = await Promise.all([createUser('admin'), createUser('member'), createUser('none')]);
+    await prisma.user.update({ where: { id: chef.id }, data: { discordRoleIds: { push: 'role-em' } } });
+    const a = await loginAs(admin.discordId);
+
+    // Seulement un pôle, et seulement un membre.
+    expect((await a.put(`/api/admin/responsibilities/${pl.id}/leader`, { userId: chef.id })).status).toBe(400);
+    expect((await a.put(`/api/admin/responsibilities/${recruteur.id}/leader`, { userId: visitor.id })).status).toBe(400);
+
+    const res = await a.put(`/api/admin/responsibilities/${recruteur.id}/leader`, { userId: chef.id });
+    expect(res.status).toBe(200);
+    expect(res.body.leader).toMatchObject({ id: chef.id });
+
+    const settings = await a.get('/api/admin/settings');
+    expect(settings.body.members.map((m: { id: string }) => m.id)).not.toContain(visitor.id);
+    expect(settings.body.responsibilities.find((r: { id: string }) => r.id === recruteur.id).leaderId).toBe(chef.id);
+
+    const roster = await request(app).get(`/api/companies/${hq.slug}`);
+    const member = roster.body.groups.flatMap((g: { members: unknown[] }) => g.members).find((m: { id: string }) => m.id === chef.id);
+    expect(member.poles).toEqual(['Recruteur']);
+
+    // Fiche et liste : « Responsable - Recruteur », même sans le rôle Discord du pôle.
+    const detail = await request(app).get(`/api/members/${chef.id}`);
+    expect(detail.body.responsibilities).toEqual([expect.objectContaining({ name: 'Responsable - Recruteur', lead: true })]);
+    const list = await request(app).get(`/api/members?responsibility=${recruteur.id}`);
+    expect(list.body.items.map((u: { id: string }) => u.id)).toEqual([chef.id]);
+
+    // Repasser le pôle en hiérarchie retire son chef ; un membre ne peut pas désigner de chef.
+    await a.patch(`/api/admin/responsibilities/${recruteur.id}`, { kind: 'hierarchy' });
+    expect((await prisma.responsibility.findUniqueOrThrow({ where: { id: recruteur.id } })).leaderId).toBeNull();
+    const m = await loginAs(chef.discordId);
+    expect((await m.put(`/api/admin/responsibilities/${recruteur.id}/leader`, { userId: null })).status).toBe(403);
+  });
+});
+
+describe('Pôles', () => {
+  beforeEach(resetDb);
+
+  it('liste les pôles et affiche le responsable en tête de leur effectif', async () => {
+    const [recruteur] = await Promise.all([
+      prisma.responsibility.create({ data: { name: 'Recruteur', description: 'Accueille les candidats.', kind: 'pole', order: 1 } }),
+      prisma.responsibility.create({ data: { name: 'CO - Commanding Officer', description: '', kind: 'hierarchy' } }),
+    ]);
+    const [chef, membre, masque] = await Promise.all([
+      createUser('member'),
+      createUser('member'),
+      createUser('member', { publicProfile: false }),
+    ]);
+    await prisma.userResponsibility.createMany({
+      data: [membre, masque].map((u) => ({ userId: u.id, responsibilityId: recruteur.id })),
+    });
+    // Le responsable n'a pas le rôle du pôle : il figure quand même dans l'effectif.
+    await prisma.responsibility.update({ where: { id: recruteur.id }, data: { leaderId: chef.id } });
+
+    const list = await request(app).get('/api/poles');
+    expect(list.body).toEqual([{ id: recruteur.id, name: 'Recruteur', description: 'Accueille les candidats.', memberCount: 2 }]);
+
+    const roster = await request(app).get(`/api/poles/${recruteur.id}`);
+    expect(roster.body.groups.map((g: { name: string; members: { id: string; lead: boolean }[] }) => [g.name, g.members.map((m) => [m.id, m.lead])])).toEqual([
+      ['Responsable', [[chef.id, true]]],
+      ['Membres', [[membre.id, false]]],
+    ]);
+
+    // Profil masqué : visible des membres connectés seulement.
+    const m = await loginAs(chef.discordId);
+    expect((await m.get(`/api/poles/${recruteur.id}`)).body.memberCount).toBe(3);
+    expect((await request(app).get('/api/poles/inconnu')).status).toBe(404);
   });
 });

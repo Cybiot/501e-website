@@ -14,6 +14,8 @@ import { notifyAdmins, resolveModerationNotifications } from '../lib/notify.js';
 import { avatarOf, loadCompanyIndex, memberInclude, presentMemberDetail } from '../lib/presenters.js';
 import { getSettings } from '../lib/settings.js';
 import { deleteFile, fileUrl, storeProfileImage } from '../lib/storage.js';
+import { listPoleDocuments } from '../lib/pole-documents.js';
+import { currentCycle, isRecruit, listAptitudes, listRecruitSteps, RECRUIT_DOCUMENTS } from '../lib/training.js';
 import { parse } from '../lib/validate.js';
 
 export const meRouter = Router();
@@ -269,6 +271,31 @@ meRouter.delete('/image', async (req, res) => {
   await withdrawImageNotifications(images);
   await Promise.all(images.map((i) => deleteFile(i.storageKey)));
   res.status(204).end();
+});
+
+// --- Ma progression (Pvt du camp Toccoa) ---------------------------------------------------------
+
+/** Aptitudes du Pvt (évaluées par le Staff Toccoa) et avancée du cycle de formation. */
+meRouter.get('/progression', async (req, res) => {
+  const userId = req.user!.id;
+  if (!(await isRecruit(userId))) throw forbidden('Réservé aux Pvt du camp Toccoa.', 'NOT_A_RECRUIT');
+  const [cycle, steps, aptitudes, evaluations] = await Promise.all([
+    currentCycle(),
+    listRecruitSteps(),
+    listAptitudes(),
+    prisma.aptitudeEvaluation.findMany({ where: { userId }, select: { aptitudeId: true, status: true } }),
+  ]);
+  const status = new Map(evaluations.map((e) => [e.aptitudeId, e.status]));
+  res.json({
+    cycle: { ...cycle, steps },
+    aptitudes: aptitudes.map((a) => ({ ...a, status: status.get(a.id) ?? 'in_progress' })),
+  });
+});
+
+/** Documents mis à disposition des Pvt par le Staff Toccoa (lecture seule). */
+meRouter.get('/progression/documents', async (req, res) => {
+  if (!(await isRecruit(req.user!.id))) throw forbidden('Réservé aux Pvt du camp Toccoa.', 'NOT_A_RECRUIT');
+  res.json(await listPoleDocuments(RECRUIT_DOCUMENTS));
 });
 
 // --- Villes (carte des membres) --------------------------------------------------------------

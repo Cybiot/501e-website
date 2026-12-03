@@ -6,6 +6,7 @@ import { MemberSearchResult, Rank, RankChangeResult } from '../../core/models';
 import { ToastService } from '../../core/toast.service';
 import { AvatarComponent } from '../../shared/avatar.component';
 import { IconComponent } from '../../shared/icon.component';
+import { MEDALS_SECTION } from './medals-section';
 
 /** Promotion ou rétrogradation d'un membre : le rôle de grade est changé sur Discord. */
 @Component({
@@ -17,6 +18,7 @@ import { IconComponent } from '../../shared/icon.component';
 })
 export class RanksPage {
   private readonly api = inject(Api);
+  protected readonly section = inject(MEDALS_SECTION);
   private readonly toast = inject(ToastService);
 
   /** Grades associés à un rôle Discord, du plus haut au plus bas. */
@@ -43,7 +45,7 @@ export class RanksPage {
     clearTimeout(this.rankTimer);
     this.rankTimer = setTimeout(async () => {
       try {
-        this.rankResults.set(await this.api.get<MemberSearchResult[]>('/admin/members/search', { q }));
+        this.rankResults.set(await this.api.get<MemberSearchResult[]>(`${this.section.api}/members/search`, { q, discord: '1' }));
       } catch {
         this.rankResults.set([]);
       }
@@ -66,7 +68,7 @@ export class RanksPage {
     if (!confirm(`${verb} ${m.displayName} : ${m.rank?.name ?? 'sans grade'} → ${t.name} ? Son rôle de grade sera changé sur Discord.`)) return;
     this.changingRank.set(true);
     try {
-      const res = await this.api.post<RankChangeResult>(`/admin/members/${m.id}/rank`, { rankId: t.id });
+      const res = await this.api.post<RankChangeResult>(`${this.section.api}/members/${m.id}/rank`, { rankId: t.id });
       this.toast.success(
         res.direction === 'promotion'
           ? `Promotion de ${m.displayName} au grade de ${t.name}. Elle rejoint la liste « À annoncer ».`
@@ -82,6 +84,6 @@ export class RanksPage {
   }
 
   constructor() {
-    this.api.get<Rank[]>('/admin/ranks').then((r) => this.ranks.set(r)).catch((err) => this.toast.error((err as ApiError).message));
+    this.api.get<Rank[]>(`${this.section.api}/ranks`).then((r) => this.ranks.set(r)).catch((err) => this.toast.error((err as ApiError).message));
   }
 }

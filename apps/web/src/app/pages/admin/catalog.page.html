@@ -13,7 +13,7 @@
       }
       Importer depuis Discord
     </button>
-    <a routerLink="/admin/medailles" class="btn btn--sm"><app-icon name="award" [size]="14" /> Attribuer</a>
+    <a [routerLink]="section.awards" class="btn btn--sm"><app-icon name="award" [size]="14" /> Attribuer</a>
     <button type="button" class="btn btn--primary btn--sm" (click)="create()"><app-icon name="plus" [size]="14" /> Nouvelle médaille</button>
   </div>
 </div>
@@ -128,12 +128,12 @@
             <input id="mf-img" class="input" type="file" accept="image/png,image/webp,image/svg+xml" (change)="onImage($event)" />
           </div>
           <div class="field">
-            <label for="mf-scale">Taille de l'image : {{ f.imageScale }} %</label>
+            <label for="mf-scale">Taille de l'image (normale) : {{ f.imageScale }} %</label>
             <div class="row" style="flex-wrap: nowrap">
               <input id="mf-scale" type="range" style="flex: 1" [min]="scale.min" [max]="scale.max" step="5" [ngModel]="f.imageScale" (ngModelChange)="patch({ imageScale: +$event })" name="imageScale" />
               <button type="button" class="btn btn--ghost btn--sm" (click)="patch({ imageScale: 100 })" [disabled]="f.imageScale === 100">Réinitialiser</button>
             </div>
-            <span class="field__hint">Agrandit ou réduit la médaille partout où elle s'affiche (paliers compris), sans modifier le fichier.</span>
+            <span class="field__hint">Agrandit ou réduit l'image de base partout où elle s'affiche, sans modifier le fichier. Chaque palier a sa propre taille, réglée ci-dessous.</span>
           </div>
           <fieldset class="field">
             <legend class="label">Paliers (facultatif : les trois images ou aucune), chacun avec son rôle Discord</legend>
@@ -150,6 +150,11 @@
                     <option [ngValue]="f.tierRoles[t]">{{ f.tierRoles[t] }}</option>
                   }
                 </select>
+              </div>
+              <div class="row small" style="flex-wrap: nowrap; margin-bottom: var(--space-3)">
+                <label [for]="'mf-scale-' + t" style="width: 160px">Taille {{ tierLabels[t] }} : {{ f.tierScales[t] }} %</label>
+                <input [id]="'mf-scale-' + t" type="range" style="flex: 1" [min]="scale.min" [max]="scale.max" step="5" [ngModel]="f.tierScales[t]" (ngModelChange)="patchTierScale(t, +$event)" [name]="'imageScale-' + t" [disabled]="f.removeTiers" />
+                <button type="button" class="btn btn--ghost btn--sm" (click)="patchTierScale(t, 100)" [disabled]="f.removeTiers || f.tierScales[t] === 100">Réinitialiser</button>
               </div>
             }
             @if (f.currentTierImages) {
@@ -177,7 +182,7 @@
             @for (t of tiers; track t) {
               @if (tierImage(f, t); as timg) {
                 <figure style="margin: 0; text-align: center">
-                  <img class="medal-img" [src]="timg" [style.--medal-scale]="f.imageScale / 100" alt="" width="64" height="32" />
+                  <img class="medal-img" [src]="timg" [style.--medal-scale]="f.tierScales[t] / 100" alt="" width="64" height="32" />
                   <figcaption class="small muted">{{ tierLabels[t] }}</figcaption>
                 </figure>
               }

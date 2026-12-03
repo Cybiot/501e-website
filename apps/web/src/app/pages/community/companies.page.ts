@@ -1,17 +1,20 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import companies from '../../../content/compagnies.json';
 import content from '../../../content/communaute.json';
+import { Api } from '../../core/api.service';
+import { PoleSummary } from '../../core/models';
+import { poleIcon } from '../../core/management-poles';
 import { SeoService } from '../../core/seo.service';
 import { BreadcrumbComponent } from '../../shared/breadcrumb.component';
 import { IconComponent } from '../../shared/icon.component';
 import { RevealDirective } from '../../shared/reveal.directive';
 
-/** Hors compagnies de combat, affichés en bas de la liste, dans cet ordre. */
+/** Hors compagnies de combat : affichés après elles, dans cet ordre. */
 const SUPPORT_SLUGS = ['etat-major', 'camp-toccoa'];
 
-/** Les compagnies du régiment : une carte par compagnie, vers sa fiche (présentation et effectif). */
+/** Compagnies (dont l'État-major et le camp Toccoa) puis, sous une barre, les pôles transverses. */
 @Component({
   selector: 'app-companies-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -19,25 +22,40 @@ const SUPPORT_SLUGS = ['etat-major', 'camp-toccoa'];
   template: `
     <div class="container">
       <header class="page-header">
-        <app-breadcrumb [items]="[{ label: 'Les compagnies' }]" />
+        <app-breadcrumb [items]="[{ label: 'Compagnies & Pôles' }]" />
         <p class="eyebrow" style="margin-top: var(--space-5)">Organisation du régiment</p>
-        <h1>Les compagnies</h1>
+        <h1>Compagnies &amp; Pôles</h1>
         <p>{{ intro }}</p>
       </header>
 
-      <section class="section section--tight" aria-label="Liste des compagnies">
+      <section class="section section--tight" aria-labelledby="companies-title">
+        <h2 class="companies__title" id="companies-title">Compagnies</h2>
         <div class="grid" style="--min: 220px">
-          @for (co of combat; track co.slug; let i = $index) {
-            <ng-container *ngTemplateOutlet="card; context: { $implicit: co, delay: i * 80 }" />
-          }
-        </div>
-        <hr class="companies__sep" />
-        <div class="grid" style="--min: 220px">
-          @for (co of support; track co.slug; let i = $index) {
+          @for (co of companies; track co.slug; let i = $index) {
             <ng-container *ngTemplateOutlet="card; context: { $implicit: co, delay: i * 80 }" />
           }
         </div>
       </section>
+
+      @if (poles().length) {
+        <hr class="companies__sep" />
+        <section class="section section--tight" aria-labelledby="poles-title">
+          <h2 class="companies__title" id="poles-title">Pôles</h2>
+          <div class="grid" style="--min: 220px">
+            @for (p of poles(); track p.id; let i = $index) {
+              <a class="card card--interactive company" [routerLink]="['/compagnies/poles', p.id]" [appReveal]="i * 80">
+                <span class="pole__icon" aria-hidden="true"><app-icon [name]="poleIcon(p.name)" [size]="64" /></span>
+                <h2 class="company__name">{{ p.name }}</h2>
+                <p class="company__unit mono small">Pôle · {{ p.memberCount }} membre{{ p.memberCount > 1 ? 's' : '' }}</p>
+                @if (p.description) {
+                  <p class="muted small" style="margin: 0">{{ p.description }}</p>
+                }
+                <span class="company__more small">Voir le pôle <app-icon name="arrow-right" [size]="14" /></span>
+              </a>
+            }
+          </div>
+        </section>
+      }
     </div>
 
     <ng-template #card let-co let-delay="delay">
@@ -63,8 +81,12 @@ const SUPPORT_SLUGS = ['etat-major', 'camp-toccoa'];
   styles: `
     .companies__sep {
       border: 0;
-      border-top: 1px solid var(--border);
-      margin: var(--space-7) 0;
+      border-top: 1px solid var(--border-strong);
+      margin: var(--space-4) 0;
+    }
+    .companies__title {
+      margin: 0 0 var(--space-5);
+      font-size: var(--fs-xl);
     }
     .company {
       color: inherit;
@@ -80,6 +102,17 @@ const SUPPORT_SLUGS = ['etat-major', 'camp-toccoa'];
       object-fit: contain;
       margin-bottom: var(--space-4);
       filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.35));
+    }
+    .pole__icon {
+      display: grid;
+      place-items: center;
+      width: 140px;
+      height: 140px;
+      margin-bottom: var(--space-4);
+      border-radius: 50%;
+      background: var(--gold-soft);
+      border: 1px solid rgb(var(--gold-rgb) / 0.35);
+      color: var(--gold-text);
     }
     .company__name {
       margin: 0 0 var(--space-1);
@@ -106,14 +139,24 @@ const SUPPORT_SLUGS = ['etat-major', 'camp-toccoa'];
   `,
 })
 export class CompaniesPage {
-  /** Les trois compagnies de combat en haut ; l'État-major et le camp Toccoa en bas, sous une barre. */
-  protected readonly combat = companies.filter((c) => !SUPPORT_SLUGS.includes(c.slug));
-  protected readonly support = SUPPORT_SLUGS.map((slug) => companies.find((c) => c.slug === slug)).filter((c) => !!c);
+  /** Compagnies de combat puis État-major et camp Toccoa ; les pôles en dessous, sous une barre. */
+  protected readonly companies = [
+    ...companies.filter((c) => !SUPPORT_SLUGS.includes(c.slug)),
+    ...SUPPORT_SLUGS.map((slug) => companies.find((c) => c.slug === slug)).filter((c) => !!c),
+  ];
   protected readonly intro = content.organisation.companies.text;
+  /** Pôles transverses (Recruteur, Staff Toccoa…), sous les compagnies. */
+  protected readonly poles = signal<PoleSummary[]>([]);
+  protected readonly poleIcon = poleIcon;
   constructor() {
+    inject(Api)
+      .get<PoleSummary[]>('/poles')
+      .then((p) => this.poles.set(p))
+      .catch(() => undefined);
     inject(SeoService).set({
-      title: 'Les compagnies',
-      description: 'Les compagnies de la 501e : Steel Hawk, Blood Wall, Sledge Hammer et le camp Toccoa.',
+      title: 'Compagnies & Pôles',
+      description:
+        'Les compagnies de la 501e (Steel Hawk, Blood Wall, Sledge Hammer, État-major, camp Toccoa) et ses pôles.',
       path: '/compagnies',
     });
   }

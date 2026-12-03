@@ -1,7 +1,8 @@
 /**
  * Données de démonstration (entièrement fictives).
  * Comptes de connexion démo : demo-admin (Admin), demo-membre (Membre, consentement à donner),
- * demo-visiteur (connecté sans rôle membre → traité comme un visiteur), demo-veteran (Vétéran : accès membre).
+ * demo-visiteur (connecté sans rôle membre → traité comme un visiteur), demo-veteran (Vétéran : accès membre),
+ * demo-prison (Prison militaire : fiche affichée comme un membre, accès d'un visiteur).
  */
 import { PrismaClient, type MedalTier } from '@prisma/client';
 import { MEDAL_CATALOG, medalImages } from '../src/data/medals.js';
@@ -21,9 +22,9 @@ const RANKS = [
   ['pvt', 'Private', 'Pvt.', 'toccoa'],
   ['pfc', 'Private First Class', 'Pfc.', 'enlisted'],
   ['cpl', 'Corporal', 'Cpl.', 'enlisted'],
-  ['t5', 'Technician Fifth Grade', 'T/5.', 'enlisted'],
-  ['t4', 'Technician Fourth Grade', 'T/4.', 'enlisted'],
-  ['t3', 'Technician Third Grade', 'T/3.', 'enlisted'],
+  ['t5', 'Corporal Tech', 'T/5.', 'enlisted'],
+  ['t4', 'Sergeant Tech', 'T/4.', 'enlisted'],
+  ['t3', 'Staff Sergeant Tech', 'T/3.', 'enlisted'],
   ['sgt', 'Sergeant', 'Sgt.', 'platoon_leader'],
   ['ssgt', 'Staff Sergeant', 'S/Sgt.', 'platoon_leader'],
   ['sfc', 'Sergeant First Class', 'Sfc.', 'platoon_leader'],
@@ -189,6 +190,8 @@ async function main() {
       create: { companyId: company.id, name: p.platoon, order: (i + 1) * 10, discordRoleId: p.id },
     });
   }
+  // Platoons de démo retirés depuis un seed précédent (ex. 2nd Platoon de Sledge Hammer) : plus de rôle.
+  await prisma.platoon.deleteMany({ where: { discordRoleId: null } });
 
   type SeedUser = {
     discordId: string;
@@ -200,6 +203,8 @@ async function main() {
     consent?: boolean;
     member?: boolean;
     veteran?: boolean;
+    /** Prison militaire : rôle « 501e » remplacé par « Prison militaire ». */
+    prison?: boolean;
     hidden?: boolean;
   };
   const users: SeedUser[] = [
@@ -207,6 +212,7 @@ async function main() {
     { discordId: 'demo-membre', name: 'Pvt. Blithe (démo membre)', rank: 0, consent: false },
     { discordId: 'demo-visiteur', name: 'Curieux (démo non-membre)', rank: -1, member: false },
     { discordId: 'demo-veteran', name: 'Vet. Nixon (démo vétéran)', rank: -1, veteran: true },
+    { discordId: 'demo-prison', name: 'Pvt. Perconte (démo prison militaire)', rank: 0, prison: true },
   ];
   const RESP = Object.fromEntries(RESPONSIBILITIES.map(([key], i) => [key, i])) as Record<
     (typeof RESPONSIBILITIES)[number][0],
@@ -238,7 +244,7 @@ async function main() {
   addUser(16, { resp: [RESP.em], admin: true });
   addUser(15, { resp: [RESP.em] });
 
-  // Chaque compagnie : 1 CO, 1 XO, puis 2 platoons de 1 PL + 5 membres.
+  // Chaque compagnie : 1 CO, 1 XO, puis ses platoons (3, 3 et 1) de 1 PL + 5 membres.
   for (const c of MOCK_COMPANY_ROLES.filter((c) => c.slug !== 'camp-toccoa')) {
     addUser(13, { resp: [RESP.co], roles: [companyRole(c.slug)] });
     addUser(11, { resp: [RESP.xo], roles: [companyRole(c.slug)] });
@@ -268,7 +274,7 @@ async function main() {
     const rankId = u.veteran ? veteranRank.id : u.rank >= 0 ? ranks[u.rank]!.id : null;
     const roles = isMember
       ? [
-          u.veteran ? MOCK_ROLES.veteran.id : MOCK_ROLES.member.id,
+          u.veteran ? MOCK_ROLES.veteran.id : u.prison ? MOCK_ROLES.prison.id : MOCK_ROLES.member.id,
           ...(u.admin ? [MOCK_ROLES.admin.id] : []),
           ...(u.rank >= 0 ? [MOCK_RANK_ROLES[u.rank]!.id] : []),
           ...(u.resp ?? []).flatMap((r) => MOCK_RESPONSIBILITY_ROLES.find((m) => m.key === RESPONSIBILITIES[r]![0])?.id ?? []),
@@ -276,13 +282,13 @@ async function main() {
         ]
       : [];
     const joinedAt = new Date(Date.now() - Math.floor(30 + rand() * 900) * 24 * 3600 * 1000);
-    const consent = isMember && u.consent !== false;
+    const consent = isMember && !u.prison && u.consent !== false;
     const user = await prisma.user.create({
       data: {
         discordId: u.discordId,
         displayName: u.name,
         discordAvatarUrl: null,
-        status: !isMember ? 'none' : u.admin ? 'admin' : 'member',
+        status: !isMember ? 'none' : u.prison ? 'jailed' : u.admin ? 'admin' : 'member',
         discordRoleIds: roles,
         rankId: isMember ? rankId : null,
         lastKnownRankId: isMember ? rankId : null,
@@ -329,6 +335,15 @@ async function main() {
       }
     }
     created++;
+  }
+
+  // Responsables de pôle : le premier titulaire de chaque pôle (hors État-major).
+  for (const pole of resps.filter((r) => r.kind === 'pole')) {
+    const holder = await prisma.userResponsibility.findFirst({
+      where: { responsibilityId: pole.id, user: { status: { not: 'none' } } },
+      orderBy: { user: { discordId: 'asc' } },
+    });
+    if (holder) await prisma.responsibility.update({ where: { id: pole.id }, data: { leaderId: holder.userId } });
   }
 
   // Deux attributions récentes non annoncées, pour tester l'annonce Discord.

@@ -14,7 +14,7 @@ interface DemoAccount {
   discordId: string;
   displayName: string;
   avatarUrl: string | null;
-  status: 'admin' | 'member' | 'none';
+  status: 'admin' | 'member' | 'jailed' | 'none';
   rank: string | null;
 }
 
@@ -42,7 +42,12 @@ const ERRORS: Record<string, string> = {
         @if (raison() === 'membre') {
           <div class="alert alert--info"><app-icon name="lock" [size]="18" /><span>Cette page est réservée aux membres de la 501e. Connecte-toi avec Discord.</span></div>
         }
-        @if (raison() === 'non-membre' || auth.isOutsider()) {
+        @if (auth.isJailed()) {
+          <div class="alert alert--warning">
+            <app-icon name="lock" [size]="18" />
+            <span>Tu es en prison militaire : l’espace membre t’est fermé jusqu’à ta libération par la police militaire.</span>
+          </div>
+        } @else if (raison() === 'non-membre' || auth.isOutsider()) {
           <div class="alert alert--warning">
             <app-icon name="info" [size]="18" />
             <span>Ton compte Discord n'a pas encore le rôle membre de la 501e. <a routerLink="/rejoindre">Découvre comment nous rejoindre.</a></span>
@@ -68,7 +73,7 @@ const ERRORS: Record<string, string> = {
                       <small class="muted">{{ a.rank ?? 'Sans grade' }}</small>
                     </span>
                     <span class="badge" [class.badge--gold]="a.status === 'admin'" [class.badge--olive]="a.status === 'member'">
-                      {{ a.status === 'admin' ? 'Admin' : a.status === 'member' ? 'Membre' : 'Non-membre' }}
+                      {{ a.status === 'admin' ? 'Admin' : a.status === 'member' ? 'Membre' : a.status === 'jailed' ? 'Prison militaire' : 'Non-membre' }}
                     </span>
                   </button>
                 </li>

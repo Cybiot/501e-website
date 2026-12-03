@@ -42,12 +42,13 @@ function defaults(): AppSettings {
 
 /**
  * Rôles Discord donnant un statut, fixés par l'environnement (non modifiables depuis l'admin) :
- * « État-major » pour Admin, « 501e » pour Membre.
+ * « État-major » pour Admin, « 501e » pour Membre, « Prison militaire » pour un membre incarcéré.
  */
-export function statusRoles(): { adminRoleId: string; memberRoleId: string } {
+export function statusRoles(): { adminRoleId: string; memberRoleId: string; prisonRoleId: string } {
   return {
     adminRoleId: config.DISCORD_ADMIN_ROLE_ID || (isMockDiscord ? MOCK_ROLES.admin.id : ''),
     memberRoleId: config.DISCORD_MEMBER_ROLE_ID || (isMockDiscord ? MOCK_ROLES.member.id : ''),
+    prisonRoleId: config.DISCORD_PRISON_ROLE_ID || (isMockDiscord ? MOCK_ROLES.prison.id : ''),
   };
 }
 

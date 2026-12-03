@@ -1,0 +1,99 @@
+<h1 class="admin-title">Médailles d'un membre</h1>
+
+<section class="card" aria-labelledby="unaward-title">
+  <h2 id="unaward-title" class="card-title">Rechercher un membre</h2>
+  <p class="small muted">Modifie le motif d'une médaille déjà annoncée, ou désattribue-la : elle disparaît alors du site, sans annonce sur Discord.</p>
+  <div class="field combo" style="max-width: 420px">
+    <label for="unaward-member">Membre</label>
+    <div class="input-icon">
+      <app-icon name="search" [size]="16" />
+      <input
+        id="unaward-member"
+        class="input"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-controls="unaward-results"
+        [attr.aria-expanded]="unawardResults().length > 0"
+        placeholder="Rechercher par pseudo…"
+        [(ngModel)]="unawardQuery"
+        (ngModelChange)="onUnawardInput($event)"
+        autocomplete="off"
+      />
+    </div>
+    @if (unawardResults().length && !unawardMember()) {
+      <ul class="combo__list" id="unaward-results" role="listbox">
+        @for (m of unawardResults(); track m.id) {
+          <li role="option" [attr.aria-selected]="false" (mousedown)="$event.preventDefault(); pickUnawardMember(m)">
+            <app-avatar [src]="m.avatarUrl" [name]="m.displayName" [size]="28" [alt]="false" />
+            <span>{{ m.displayName }}</span>
+            <span class="small muted">{{ m.rank?.name }}</span>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+  @if (unawardMember()) {
+    @if (unawardAwards(); as list) {
+      <ul class="pending">
+        @for (a of list; track a.id) {
+          <li>
+            <img class="medal-img" [src]="a.medal.imageUrl" [style.--medal-scale]="a.medal.imageScale / 100" alt="" width="48" height="24" />
+            <div class="pending__body">
+              <strong>{{ label(a.medal) }}</strong>
+              <ng-container *ngTemplateOutlet="reasonBlock; context: { $implicit: a }" />
+              <span class="small muted mono">Annoncée le {{ a.announcedAt | date: 'dd/MM/yyyy' }}</span>
+            </div>
+            <button type="button" class="btn btn--danger btn--sm" (click)="unaward(a)" [attr.aria-label]="'Désattribuer ' + a.medal.name">
+              <app-icon name="x" [size]="14" /> Désattribuer
+            </button>
+          </li>
+        } @empty {
+          <li class="empty" style="padding: var(--space-4)"><span>Aucune médaille annoncée pour ce membre.</span></li>
+        }
+      </ul>
+    } @else {
+      <div class="skeleton" style="height: 80px"></div>
+    }
+  }
+</section>
+
+<!-- Motif d'une attribution, modifiable sur place. -->
+<ng-template #reasonBlock let-a>
+  @if (editingReason(); as e) {
+    @if (e.id === a.id) {
+      <form class="reason-edit" (submit)="$event.preventDefault(); saveReason(a)">
+        <textarea
+          class="textarea"
+          rows="3"
+          [maxLength]="reasonMax"
+          [ngModel]="e.text"
+          (ngModelChange)="editingReason.set({ id: a.id, text: $event })"
+          name="reason"
+          [attr.aria-label]="'Motif : ' + label(a.medal) + ' — ' + a.member.displayName"
+        ></textarea>
+        <div class="row">
+          <span class="field__hint" style="flex: 1">
+            {{ e.text.length }} / {{ reasonMax }}{{ a.announcedAt ? ' · Le message déjà publié sur Discord ne change pas.' : '' }}
+          </span>
+          <button type="button" class="btn btn--ghost btn--sm" (click)="editingReason.set(null)">Annuler</button>
+          <button type="submit" class="btn btn--primary btn--sm" [disabled]="savingReason() || e.text.trim().length < 3">
+            <app-icon [name]="savingReason() ? 'loader' : 'check'" [class.spin]="savingReason()" [size]="14" /> Enregistrer
+          </button>
+        </div>
+      </form>
+    } @else {
+      <ng-container *ngTemplateOutlet="reasonText; context: { $implicit: a }" />
+    }
+  } @else {
+    <ng-container *ngTemplateOutlet="reasonText; context: { $implicit: a }" />
+  }
+</ng-template>
+
+<ng-template #reasonText let-a>
+  <p class="small muted">
+    {{ a.reason }}
+    <button type="button" class="btn btn--ghost btn--sm" (click)="editReason(a)" [attr.aria-label]="'Modifier le motif : ' + label(a.medal) + ' — ' + a.member.displayName">
+      <app-icon name="pencil" [size]="14" /> Modifier
+    </button>
+  </p>
+</ng-template>

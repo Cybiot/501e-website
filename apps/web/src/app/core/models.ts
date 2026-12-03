@@ -1,10 +1,15 @@
 /** Types des réponses de l'API (miroir des présentateurs côté serveur). */
 
-export type UserStatus = 'visitor' | 'none' | 'member' | 'admin';
+/** `jailed` : rôle « Prison militaire » — fiche affichée comme un membre, accès d'un visiteur. */
+export type UserStatus = 'visitor' | 'none' | 'member' | 'admin' | 'jailed';
 
 export interface Me {
   user: { id: string; discordId: string; displayName: string; avatarUrl: string | null } | null;
   status: UserStatus;
+  /** Pages de gestion accessibles : état-major (toutes) ou pôles du membre. */
+  management?: { etatMajor: boolean; poles: string[] };
+  /** Pvt du camp Toccoa : accès à « Ma progression ». */
+  recruit?: boolean;
   consentRequired?: boolean;
   consent?: { version: string; text: string } | null;
 }
@@ -62,7 +67,8 @@ export interface MemberCard {
   avatarUrl: string | null;
   rank: Rank | null;
   tagline: string | null;
-  responsibilities: { id: string; name: string; kind: ResponsibilityKind; description?: string }[];
+  /** `lead` : responsable du pôle (nom déjà préfixé « Responsable - »). */
+  responsibilities: { id: string; name: string; kind: ResponsibilityKind; lead?: boolean; description?: string }[];
   medals: { medal: Medal; count: number }[];
   medalsTotal: number;
   joinedAt: string | null;
@@ -160,6 +166,8 @@ export interface ApiErrorBody {
 
 export interface AdminMedal extends Medal {
   tierImages: Record<MedalTier, string> | null;
+  /** Échelle d'affichage de chaque image de palier, en % (indépendante de `imageScale`). */
+  tierScales: Record<MedalTier, number>;
   order: number;
   isActive: boolean;
   repeatable: boolean;
@@ -206,6 +214,19 @@ export interface MemberSearchResult {
   avatarUrl: string | null;
   rank: Rank | null;
   medalIds: string[];
+  /**
+   * Ne s'est jamais connecté au site. Identifiant `discord:<id>` : membre du serveur Discord sans fiche,
+   * créée (strict minimum, masquée au public) à la première attribution ou promotion.
+   */
+  unregistered?: boolean;
+}
+
+/** Membre du serveur Discord sans fiche sur le site (recherche de la Police militaire). */
+export interface UnregisteredDiscordMember {
+  discordId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  rank: Rank | null;
 }
 
 export interface DiscordRole {
@@ -321,16 +342,82 @@ export interface AdminRank extends Rank {
 /** Rôle de commandement dans une compagnie (responsabilités CO, XO, PL). */
 export type CommandRole = 'co' | 'xo' | 'pl';
 
+/** Membre d'un effectif (compagnie ou pôle). */
+export interface RosterMember {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  rank: Rank | null;
+  command: CommandRole | null;
+  /** État-major : pôles dirigés par ce membre. */
+  poles: string[];
+  /** Responsable du pôle affiché (mis en avant en tête de l'effectif). */
+  lead?: boolean;
+}
+
+export interface RosterGroup {
+  id: string;
+  name: string;
+  members: RosterMember[];
+}
+
 /** Effectif d'une compagnie, groupé par platoon (barre latérale de la page compagnie). */
 export interface CompanyRoster {
   slug: string;
   name: string;
   memberCount: number;
-  groups: {
-    id: string;
-    name: string;
-    members: { id: string; displayName: string; avatarUrl: string | null; rank: Rank | null; command: CommandRole | null }[];
-  }[];
+  groups: RosterGroup[];
+}
+
+/** Personne de l'organigramme ; anonyme : grade seul, sans nom, avatar, médailles, pôles ni lien. */
+export interface OrgPerson {
+  id: string | null;
+  anonymous: boolean;
+  displayName: string | null;
+  avatarUrl: string | null;
+  rank: Rank | null;
+  medals: Pick<Medal, 'id' | 'name' | 'imageUrl' | 'imageScale' | 'tier'>[];
+  /** Pôles (« Responsable - <pôle> » pour un chef de pôle). */
+  poles: { name: string; lead: boolean }[];
+}
+
+/** Poste de la hiérarchie : sans titulaire = poste vacant. */
+export interface OrgSlot {
+  key: string;
+  label: string;
+  holders: OrgPerson[];
+}
+
+export interface OrgCompany {
+  slug: string;
+  name: string;
+  /** Camp Toccoa : recrues seulement, sans hiérarchie. */
+  recruits: boolean;
+  memberCount: number;
+  command: OrgSlot[];
+  platoons: { id: string; name: string; leader: OrgSlot; members: OrgPerson[] }[];
+  unassignedLeaders: OrgPerson[];
+  members: OrgPerson[];
+}
+
+/** Organigramme du régiment (page « La communauté »). */
+export interface OrgChart {
+  staff: { name: string; slots: OrgSlot[]; others: OrgPerson[] };
+  companies: OrgCompany[];
+  discordUnavailable: boolean;
+}
+
+/** Pôle transverse (Recruteur, Staff Toccoa…), présenté avec les compagnies. */
+export interface PoleSummary {
+  id: string;
+  name: string;
+  description: string;
+  memberCount: number;
+}
+
+/** Effectif d'un pôle : « Responsable » en tête, puis les membres. */
+export interface PoleRoster extends PoleSummary {
+  groups: RosterGroup[];
 }
 
 export interface AdminPlatoon {
@@ -362,6 +449,9 @@ export interface AdminResponsibility {
   /** Attribuée d'office aux grades de cette branche (ex. PL : Sgt, S/Sgt, Sfc). */
   rankBranch: RankBranch | null;
   usersCount: number;
+  /** Chef du pôle (pôles uniquement). */
+  leaderId: string | null;
+  leader: { id: string; displayName: string } | null;
 }
 
 /**
@@ -374,4 +464,282 @@ export function rankedName(member: Pick<MemberCard, 'displayName' | 'rank'>): st
   const bare = abbr.replace(/\.$/, '').toLowerCase();
   const first = member.displayName.trim().split(/\s+/)[0]!.replace(/\.$/, '').toLowerCase();
   return first === bare ? member.displayName : `${abbr} ${member.displayName}`;
+}
+
+// --- Events et campagnes (pôle Orga event) ---------------------------------------------------------
+
+export interface EventParticipant {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  rank: Rank | null;
+}
+
+/** Conclusion d'un event. */
+export type EventOutcome = 'major_victory' | 'minor_victory' | 'draw' | 'minor_defeat' | 'major_defeat';
+
+/** Conclusions, de la victoire majeure à la défaite majeure, avec leur couleur de bandeau. */
+export const EVENT_OUTCOMES: readonly { id: EventOutcome; label: string; color: string }[] = [
+  { id: 'major_victory', label: 'Victoire majeure', color: '#15803d' },
+  { id: 'minor_victory', label: 'Victoire mineure', color: '#4ade80' },
+  { id: 'draw', label: 'Égalité', color: '#c4c8ce' },
+  { id: 'minor_defeat', label: 'Défaite mineure', color: '#f87171' },
+  { id: 'major_defeat', label: 'Défaite majeure', color: '#991b1b' },
+];
+
+export const outcomeOf = (id: EventOutcome | null | undefined) => EVENT_OUTCOMES.find((o) => o.id === id) ?? null;
+
+export interface EventSummary {
+  id: string;
+  name: string;
+  startsAt: string;
+  /** Conclusion (null : pas encore renseignée). */
+  outcome: EventOutcome | null;
+  imageUrl: string | null;
+  /** Visuel des cartes : image de l'event, sinon celle de sa campagne. */
+  coverUrl: string | null;
+  /** Campagne et position de l'event dans celle-ci (null : standalone). */
+  campaign: { id: string; name: string; position: number | null } | null;
+  participantsCount: number;
+}
+
+export interface EventLink {
+  title: string;
+  url: string;
+  membersOnly: boolean;
+}
+
+/** Vidéo du point de vue d'un admin ; titre facultatif. */
+export interface EventVideo {
+  id: string;
+  title: string | null;
+  url: string;
+}
+
+export interface EventDocument extends EventLink {
+  id: string;
+}
+
+export interface EventDetail {
+  id: string;
+  name: string;
+  description: string | null;
+  startsAt: string;
+  outcome: EventOutcome | null;
+  imageUrl: string | null;
+  scoreboardUrl: string | null;
+  /** Vidéos du point de vue de l'admin (publiques). */
+  videos: EventVideo[];
+  documents: EventDocument[];
+  /** Documents réservés aux membres, masqués au visiteur. */
+  hiddenDocuments: number;
+  campaign: {
+    id: string;
+    name: string;
+    position: number | null;
+    events: { id: string; name: string; startsAt: string; position: number | null }[];
+  } | null;
+  participants: EventParticipant[];
+}
+
+export interface CampaignSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  status: CampaignStatus;
+  imageUrl: string | null;
+  eventsCount: number;
+  /** Nombre d'éditions du journal. */
+  journalCount: number;
+  /** Dernière édition du journal (date de parution la plus récente). */
+  latestJournal: JournalEdition | null;
+}
+
+/** Édition du journal d'une campagne : une image, un titre et une description. */
+export interface JournalEdition {
+  id: string;
+  title: string;
+  description: string | null;
+  /** Date de parution, AAAA-MM-JJ. */
+  publishedOn: string;
+  imageUrl: string;
+  width: number | null;
+  height: number | null;
+}
+
+/** Une campagne n'a pas de dates : elle est en cours ou terminée. */
+export type CampaignStatus = 'ongoing' | 'finished';
+
+export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
+  ongoing: 'En cours',
+  finished: 'Terminée',
+};
+
+export interface CampaignDocumentLink extends EventLink {
+  id: string;
+}
+
+export interface CampaignDetail extends CampaignSummary {
+  mapUrl: string | null;
+  /** Carte des opérations confidentielle : fournie aux seuls membres de la 501e. */
+  confidentialMapUrl: string | null;
+  /** Une carte confidentielle existe mais est masquée au visiteur. */
+  confidentialMapHidden: boolean;
+  reports: CampaignDocumentLink[];
+  strategies: CampaignDocumentLink[];
+  /** Documents réservés aux membres, masqués au visiteur. */
+  hiddenDocuments: number;
+  events: EventSummary[];
+  /** Éditions du journal, la plus récente d'abord. */
+  journal: JournalEdition[];
+}
+
+/** Image de la bibliothèque du pôle Orga event. */
+export interface LibraryImage {
+  id: string;
+  url: string;
+  name: string;
+  width: number | null;
+  height: number | null;
+  createdAt: string;
+  /** Nombre d'usages (events et campagnes). */
+  usedBy: number;
+}
+
+/** Event tel que l'édite le pôle Orga event. */
+export interface ManagedEvent extends EventSummary {
+  imageId: string | null;
+  description: string | null;
+  scoreboardUrl: string | null;
+  scoreboardId: string | null;
+  videos: EventVideo[];
+  documents: EventDocument[];
+  participants: EventParticipant[];
+}
+
+export type CampaignDocumentKind = 'report' | 'strategy';
+
+export interface ManagedCampaign extends CampaignDetail {
+  imageId: string | null;
+  mapId: string | null;
+  confidentialMapId: string | null;
+  documents: (CampaignDocumentLink & { kind: CampaignDocumentKind })[];
+}
+
+// --- Police militaire ---------------------------------------------------------------------------
+
+/** Document d'organisation d'un pôle (lien externe), rangé par catégorie. */
+export interface PoleDocument {
+  id: string;
+  category: string;
+  title: string;
+  description: string | null;
+  url: string;
+  position: number;
+  updatedAt: string;
+}
+
+/** Nature d'une entrée du dossier militaire, de la plus favorable à la plus grave. */
+export type MilitaryRecordKind = 'note' | 'warning' | 'sanction';
+
+export const MILITARY_RECORD_KINDS: MilitaryRecordKind[] = ['note', 'warning', 'sanction'];
+
+export const MILITARY_RECORD_LABELS: Record<MilitaryRecordKind, { label: string; plural: string; icon: string; badge: string }> = {
+  note: { label: 'Note', plural: 'Notes', icon: 'file-text', badge: 'badge--info' },
+  warning: { label: 'Avertissement', plural: 'Avertissements', icon: 'alert-triangle', badge: 'badge--gold' },
+  sanction: { label: 'Sanction', plural: 'Sanctions', icon: 'scale', badge: 'badge--danger' },
+};
+
+/** Ligne de la liste des dossiers militaires. */
+export interface MilitaryDossierSummary {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  rank: Rank | null;
+  company: { slug: string; name: string; platoon: string | null } | null;
+  /** Membre actuel (faux : ancien membre dont le dossier est conservé). */
+  active: boolean;
+  /** Compte supprimé (RGPD ou purge) : seul le dossier est conservé, sur une fiche d'archive. */
+  accountDeleted: boolean;
+  /** Ne s'est jamais connecté : fiche créée depuis Discord. */
+  unregistered: boolean;
+  joinedAt: string | null;
+  leftAt: string | null;
+  /** Affaires closes, par nature (les affaires en cours ne comptent pas encore). */
+  counts: Record<MilitaryRecordKind, number>;
+  /** Affaires en cours. */
+  open: number;
+  total: number;
+  lastEntryAt: string | null;
+}
+
+/** Affaire en cours d'instruction, ou close (comptée au bilan du dossier). */
+export type MilitaryRecordStatus = 'open' | 'closed';
+
+/** Message du fil d'une affaire, rédigé sur le site ou importé de Discord. */
+export interface MilitaryRecordMessage {
+  id: string;
+  body: string | null;
+  postedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Compte du site (null : auteur Discord sans compte, ou compte supprimé). */
+  author: { id: string; displayName: string } | null;
+  authorName: string | null;
+  source: 'site' | 'discord';
+  discordUrl: string | null;
+  attachments: { id: string; url: string; name: string; width: number; height: number }[];
+}
+
+/** Résultat d'un import de fil ou de message Discord dans une affaire. */
+export interface DiscordImportResult {
+  imported: number;
+  alreadyImported: number;
+  /** Messages sans texte ni image (messages système, ou intent « Message Content » absent). */
+  skippedEmpty: number;
+  skippedAttachments: number;
+  messages: MilitaryRecordMessage[];
+}
+
+export interface MilitaryRecordEntry {
+  id: string;
+  kind: MilitaryRecordKind;
+  status: MilitaryRecordStatus;
+  messages: MilitaryRecordMessage[];
+  title: string;
+  body: string | null;
+  url: string | null;
+  occurredAt: string;
+  createdAt: string;
+  updatedAt: string;
+  author: { id: string; displayName: string } | null;
+}
+
+/** Fiche d'analyse d'un soldat (Police militaire). */
+export interface MilitaryDossier {
+  member: Omit<MemberDetail, 'awards'> & {
+    awards: (MemberDetail['awards'][number] & { awardedBy: { id: string; displayName: string } | null })[];
+    /** Pseudo complet sur le site (avec le préfixe de grade). */
+    fullName: string;
+    discordId: string;
+    active: boolean;
+    /** Compte supprimé (RGPD ou purge) : seul le dossier est conservé, sur une fiche d'archive. */
+    accountDeleted: boolean;
+    /** Ne s'est jamais connecté : fiche créée depuis Discord. */
+    unregistered: boolean;
+    leftAt: string | null;
+    lastSeenAt: string | null;
+    eventsCount: number;
+    revokedAwardsCount: number;
+  };
+  promotions: { id: string; from: Rank | null; to: Rank | null; promotedAt: string }[];
+  /** Pseudo et rôles Discord (lecture seule). `live` faux : copie locale, Discord injoignable. */
+  discord: {
+    live: boolean;
+    onServer: boolean | null;
+    nickname: string;
+    syncedAt: string | null;
+    roles: { id: string; name: string | null; color: number }[];
+  };
+  entries: MilitaryRecordEntry[];
 }

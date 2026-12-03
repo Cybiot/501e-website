@@ -6,7 +6,7 @@ import { config } from '../../config.js';
 import { prisma } from '../../db.js';
 import { discord } from '../../discord/index.js';
 import { audit } from '../../lib/audit.js';
-import { conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { refreshRankPrefixes } from '../../lib/rank-prefix.js';
 import { getSettings, SettingsSchema, statusRoles, updateSettings } from '../../lib/settings.js';
 import { parse } from '../../lib/validate.js';
@@ -14,11 +14,20 @@ import { parse } from '../../lib/validate.js';
 export const settingsAdminRouter = Router();
 
 settingsAdminRouter.get('/settings', async (_req, res) => {
-  const [settings, ranks, responsibilities, companies] = await Promise.all([
+  const [settings, ranks, responsibilities, companies, members] = await Promise.all([
     getSettings(),
     prisma.rank.findMany({ orderBy: { order: 'desc' }, include: { _count: { select: { users: true } } } }),
-    prisma.responsibility.findMany({ orderBy: [{ order: 'asc' }, { name: 'asc' }], include: { _count: { select: { users: true } } } }),
+    prisma.responsibility.findMany({
+      orderBy: [{ order: 'asc' }, { name: 'asc' }],
+      include: { _count: { select: { users: true } }, leader: { select: { id: true, displayName: true } } },
+    }),
     prisma.company.findMany({ orderBy: { order: 'asc' }, include: { platoons: { orderBy: [{ order: 'asc' }, { name: 'asc' }] } } }),
+    // Membres pouvant être désignés chefs de pôle.
+    prisma.user.findMany({
+      where: { deletedAt: null, status: { in: ['member', 'admin'] } },
+      select: { id: true, displayName: true },
+      orderBy: { displayName: 'asc' },
+    }),
   ]);
   res.json({
     discordMode: config.DISCORD_MODE,
@@ -28,6 +37,7 @@ settingsAdminRouter.get('/settings', async (_req, res) => {
     ranks: ranks.map(({ _count, ...r }) => ({ ...r, usersCount: _count.users })),
     responsibilities: responsibilities.map(({ _count, ...r }) => ({ ...r, usersCount: _count.users })),
     companies,
+    members,
   });
 });
 
@@ -44,12 +54,13 @@ settingsAdminRouter.put('/settings', async (req, res) => {
 
 settingsAdminRouter.post('/settings/check-integration', async (_req, res) => {
   const settings = await getSettings();
-  const { adminRoleId, memberRoleId } = statusRoles();
+  const { adminRoleId, memberRoleId, prisonRoleId } = statusRoles();
   const result = await discord().checkIntegration();
   const checks = [
     ...result.checks,
     { label: 'Rôle « 501e » (Membre) configuré (DISCORD_MEMBER_ROLE_ID)', ok: Boolean(memberRoleId) },
     { label: 'Rôle « État-major » (Admin) configuré (DISCORD_ADMIN_ROLE_ID)', ok: Boolean(adminRoleId) },
+    { label: 'Rôle « Prison militaire » configuré (DISCORD_PRISON_ROLE_ID)', ok: Boolean(prisonRoleId) },
     { label: "Salon d'annonce configuré", ok: Boolean(settings.announceChannelId) },
     { label: "Lien d'invitation configuré", ok: Boolean(settings.inviteUrl) },
   ];
@@ -146,9 +157,31 @@ settingsAdminRouter.post('/responsibilities', async (req, res) => {
 settingsAdminRouter.patch('/responsibilities/:id', async (req, res) => {
   const id = parse(z.string().min(1), req.params.id);
   const body = parse(ResponsibilityPatch.partial(), req.body);
-  const r = await prisma.responsibility.update({ where: { id }, data: body }).catch(uniqueGuard);
+  // Une hiérarchie n'a pas de chef de pôle.
+  const data = body.kind === 'hierarchy' ? { ...body, leaderId: null } : body;
+  const r = await prisma.responsibility.update({ where: { id }, data }).catch(uniqueGuard);
   if (body.discordRoleId !== undefined || body.rankBranch !== undefined) await reassignResponsibility(r);
   await audit({ action: 'settings.updated', req, targetType: 'responsibility', targetId: id, metadata: { updated: body } });
+  res.json(r);
+});
+
+/** Chef d'un pôle : un membre (statut Membre ou Admin), ou null pour le retirer. */
+settingsAdminRouter.put('/responsibilities/:id/leader', async (req, res) => {
+  const id = parse(z.string().min(1), req.params.id);
+  const { userId } = parse(z.object({ userId: z.string().min(1).nullable() }), req.body);
+  const pole = await prisma.responsibility.findUnique({ where: { id } });
+  if (!pole) throw notFound();
+  if (pole.kind !== 'pole') throw badRequest('Seul un pôle peut avoir un chef.');
+  if (userId) {
+    const leader = await prisma.user.findFirst({ where: { id: userId, deletedAt: null, status: { in: ['member', 'admin'] } } });
+    if (!leader) throw badRequest('Ce membre est introuvable ou ne fait plus partie de la 501e.');
+  }
+  const r = await prisma.responsibility.update({
+    where: { id },
+    data: { leaderId: userId },
+    include: { leader: { select: { id: true, displayName: true } } },
+  });
+  await audit({ action: 'settings.updated', req, targetType: 'responsibility', targetId: id, metadata: { leaderId: userId } });
   res.json(r);
 });
 

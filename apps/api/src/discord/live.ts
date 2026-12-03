@@ -1,13 +1,16 @@
 import { config } from '../config.js';
 import { prisma } from '../db.js';
 import { getSettings } from '../lib/settings.js';
+import { logger } from '../lib/logger.js';
 import { discordFetch } from './http.js';
 import {
   avatarUrlFor,
   DiscordError,
   type DiscordChannel,
   type DiscordGateway,
+  type DiscordLink,
   type DiscordMessagePayload,
+  type DiscordReadMessage,
   type DiscordRole,
   type GuildMemberInfo,
 } from './types.js';
@@ -31,6 +34,37 @@ export const toMemberInfo = (m: ApiGuildMember): GuildMemberInfo | null => {
     joinedAt: m.joined_at ? new Date(m.joined_at) : null,
   };
 };
+
+interface ApiMessage {
+  id: string;
+  channel_id: string;
+  /** 0 : message, 19 : réponse ; les autres types sont des messages système. */
+  type: number;
+  content: string;
+  timestamp: string;
+  author: { id: string; username: string; global_name?: string | null };
+  mentions?: { id: string; username: string; global_name?: string | null }[];
+  attachments?: { url: string; filename: string; content_type?: string; size: number }[];
+}
+
+const userName = (u: { username: string; global_name?: string | null }) => u.global_name || u.username;
+
+export const toReadMessage = (m: ApiMessage): DiscordReadMessage | null => {
+  if (m.type !== 0 && m.type !== 19) return null;
+  const names = new Map((m.mentions ?? []).map((u) => [u.id, userName(u)]));
+  return {
+    id: m.id,
+    channelId: m.channel_id,
+    authorId: m.author.id,
+    authorName: userName(m.author),
+    content: m.content.replace(/<@!?(\d+)>/g, (raw, id: string) => (names.has(id) ? `@${names.get(id)}` : raw)),
+    postedAt: new Date(m.timestamp),
+    attachments: (m.attachments ?? []).map((a) => ({ url: a.url, name: a.filename, contentType: a.content_type ?? null, size: a.size })),
+  };
+};
+
+/** Hôtes du CDN Discord : seules sources de téléchargement autorisées (pas de requête vers une adresse arbitraire). */
+const DISCORD_CDN = new Set(['cdn.discordapp.com', 'media.discordapp.net']);
 
 /** Salon d'annonce configuré (Admin > Paramètres) : le seul où le bot peut écrire. */
 async function announceChannel() {
@@ -141,7 +175,7 @@ export class LiveDiscordGateway implements DiscordGateway {
 
   async postAnnouncement(payload: DiscordMessagePayload) {
     const channelId = await announceChannel();
-    const msg = await discordFetch<{ id: string }>(`/channels/${channelId}/messages`, {
+    const msg = await discordFetch<{ id: string; mention_everyone?: boolean }>(`/channels/${channelId}/messages`, {
       method: 'POST',
       authorization: this.auth,
       body: {
@@ -153,7 +187,64 @@ export class LiveDiscordGateway implements DiscordGateway {
       },
     });
     if (!msg) throw new DiscordError('Envoi du message impossible');
+    // Sans la permission « Mentionner @everyone, @here… » dans ce salon, Discord publie le
+    // message mais affiche @here en texte brut, sans notifier personne.
+    if (payload.mentionHere && !msg.mention_everyone) {
+      logger.warn(
+        { channelId, messageId: msg.id },
+        "Discord : @here n'a notifié personne (permission « Mentionner @everyone, @here et tous les rôles » manquante pour le bot dans le salon d'annonce)",
+      );
+    }
     return msg.id;
+  }
+
+  async readMessages(link: DiscordLink, max: number) {
+    if (link.guildId !== this.guild) throw new DiscordError('Ce lien ne vient pas du serveur de la communauté.', 400);
+    const channel = await discordFetch<{ guild_id?: string }>(`/channels/${link.channelId}`, { authorization: this.auth, allowNotFound: true });
+    if (!channel || channel.guild_id !== this.guild) throw new DiscordError('Salon introuvable, ou inaccessible au bot.', 404);
+
+    if (link.messageId) {
+      const m = await discordFetch<ApiMessage>(`/channels/${link.channelId}/messages/${link.messageId}`, {
+        authorization: this.auth,
+        allowNotFound: true,
+      });
+      if (!m) throw new DiscordError('Message introuvable.', 404);
+      const read = toReadMessage(m);
+      return read ? [read] : [];
+    }
+
+    // Du plus ancien au plus récent : pages de 100 messages après le dernier identifiant lu.
+    const all: DiscordReadMessage[] = [];
+    let after = '0';
+    for (;;) {
+      const page =
+        (await discordFetch<ApiMessage[]>(`/channels/${link.channelId}/messages?limit=100&after=${after}`, { authorization: this.auth })) ?? [];
+      const sorted = [...page].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+      for (const m of sorted) {
+        const read = toReadMessage(m);
+        if (read) all.push(read);
+        if (all.length >= max) return all;
+      }
+      if (page.length < 100) return all;
+      after = sorted[sorted.length - 1]!.id;
+    }
+  }
+
+  async downloadAttachment(url: string, maxBytes: number) {
+    let host = '';
+    try {
+      const u = new URL(url);
+      if (u.protocol === 'https:') host = u.hostname;
+    } catch {
+      // URL invalide : refusée ci-dessous.
+    }
+    if (!DISCORD_CDN.has(host)) throw new DiscordError('Pièce jointe hors du CDN Discord.');
+    const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new DiscordError(`Téléchargement impossible (${res.status})`, res.status);
+    if (Number(res.headers.get('content-length') ?? 0) > maxBytes) throw new DiscordError('Pièce jointe trop lourde.');
+    const data = Buffer.from(await res.arrayBuffer());
+    if (data.length > maxBytes) throw new DiscordError('Pièce jointe trop lourde.');
+    return data;
   }
 
   /**
@@ -175,8 +266,33 @@ export class LiveDiscordGateway implements DiscordGateway {
     const position = new Map((roles ?? []).map((r) => [r.id, r.position]));
     const above = ranks.filter((r) => (position.get(r.discordRoleId!) ?? 0) >= top).map((r) => r.name);
     const manageRoles = (perms & (MANAGE_ROLES | ADMINISTRATOR)) !== 0n;
-    const mentionEveryone = (perms & (MENTION_EVERYONE | ADMINISTRATOR)) !== 0n;
-    return { extra, manageRoles, above, mentionEveryone };
+    const mentionEveryone = (perms & ADMINISTRATOR) !== 0n || (await this.channelPermissions(botId, member?.roles ?? [], perms)) & MENTION_EVERYONE;
+    return { extra, manageRoles, above, mentionEveryone: !!mentionEveryone };
+  }
+
+  /**
+   * Permissions du bot dans le salon d'annonce : celles du serveur, modifiées par les réglages
+   * du salon (@everyone, puis rôles du bot, puis le bot lui-même), comme le calcule Discord.
+   */
+  private async channelPermissions(botId: string, botRoles: string[], base: bigint): Promise<bigint> {
+    const channelId = await announceChannel();
+    const ch = await discordFetch<{ permission_overwrites?: { id: string; type: number; allow: string; deny: string }[] }>(
+      `/channels/${channelId}`,
+      { authorization: this.auth, maxAttempts: 1 },
+    );
+    const overwrites = ch?.permission_overwrites ?? [];
+    let perms = base;
+    const apply = (o: { allow: string; deny: string } | undefined) => {
+      if (o) perms = (perms & ~BigInt(o.deny)) | BigInt(o.allow);
+    };
+    apply(overwrites.find((o) => o.type === 0 && o.id === this.guild));
+    const roleOverwrites = overwrites.filter((o) => o.type === 0 && o.id !== this.guild && botRoles.includes(o.id));
+    apply({
+      deny: roleOverwrites.reduce((acc, o) => acc | BigInt(o.deny), 0n).toString(),
+      allow: roleOverwrites.reduce((acc, o) => acc | BigInt(o.allow), 0n).toString(),
+    });
+    apply(overwrites.find((o) => o.type === 1 && o.id === botId));
+    return perms;
   }
 
   async checkIntegration() {
@@ -235,7 +351,7 @@ export class LiveDiscordGateway implements DiscordGateway {
           ok: mentionEveryone,
           detail: mentionEveryone
             ? '@here notifie le salon'
-            : 'Donne la permission « Mentionner @everyone, @here et tous les rôles » au rôle du bot (ou désactive @here dans les paramètres)',
+            : "Donne la permission « Mentionner @everyone, @here et tous les rôles » au rôle du bot, au niveau du serveur ET dans les permissions du salon d'annonce (ou désactive @here dans les paramètres)",
         });
       }
       checks.push({

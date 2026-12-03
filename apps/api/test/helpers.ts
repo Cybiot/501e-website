@@ -6,6 +6,7 @@ import { prisma } from '../src/db.js';
 import { discord } from '../src/discord/index.js';
 import type { MockDiscordGateway } from '../src/discord/mock.js';
 import { invalidateSettingsCache } from '../src/lib/settings.js';
+import { invalidateGuildMembersCache } from '../src/lib/unregistered-members.js';
 
 /**
  * Serveur unique pour toute la suite, joint par des connexions keep-alive. Par défaut, supertest
@@ -32,6 +33,10 @@ export async function resetDb() {
   mockDiscord().sentMessages.length = 0;
   mockDiscord().createdRoles.length = 0;
   mockDiscord().failNext = 0;
+  mockDiscord().channelMessages.clear();
+  mockDiscord().attachmentFiles.clear();
+  mockDiscord().guildOnlyMembers.clear();
+  invalidateGuildMembersCache();
 }
 
 let counter = 0;
@@ -39,7 +44,8 @@ let counter = 0;
 /** Crée un utilisateur avec les rôles Discord correspondant au statut voulu. */
 export async function createUser(status: UserStatus, opts: { consent?: boolean; publicProfile?: boolean } = {}) {
   counter++;
-  const roles = status === 'admin' ? ['role-member', 'role-admin'] : status === 'member' ? ['role-member'] : [];
+  const roles =
+    status === 'admin' ? ['role-member', 'role-admin'] : status === 'member' ? ['role-member'] : status === 'jailed' ? ['role-prison'] : [];
   const consent = opts.consent ?? status !== 'none';
   return prisma.user.create({
     data: {

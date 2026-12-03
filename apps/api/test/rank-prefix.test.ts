@@ -6,7 +6,7 @@ import request from 'supertest';
 
 const RANKS: [string, string, number][] = [
   ['Private', 'Pvt.', 10],
-  ['Technician Fifth Grade', 'T/5.', 40],
+  ['Corporal Tech', 'T/5.', 40],
   ['Sergeant First Class', 'Sfc.', 90],
   ['1st Sergeant', '1/Sgt.', 100],
   ['Colonel', 'Col.', 170],

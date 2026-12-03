@@ -39,11 +39,32 @@ export interface DiscordMessagePayload {
   mentionHere?: boolean;
 }
 
+/** Lien vers un salon, un fil ou un message Discord (« Copier le lien »). */
+export interface DiscordLink {
+  guildId: string;
+  channelId: string;
+  /** Absent : tout le salon ou le fil. */
+  messageId: string | null;
+}
+
+/** Message Discord lu pour être versé dans un dossier militaire. */
+export interface DiscordReadMessage {
+  id: string;
+  channelId: string;
+  authorId: string;
+  authorName: string;
+  /** Texte, mentions d'utilisateurs remplacées par leur nom. */
+  content: string;
+  postedAt: Date;
+  attachments: { url: string; name: string; contentType: string | null; size: number }[];
+}
+
 /**
  * Tout ce que le site demande à Discord passe par cette interface. Le bot a trois usages :
  * lire les membres et les rôles, changer le rôle de grade d'un membre (promotion ou
- * rétrogradation décidée par un admin), créer le rôle (sans permission) d'une nouvelle médaille
- * et poster les annonces (médailles, promotions) dans le salon d'annonce configuré. Aucune autre action (autres rôles, pseudos, messages ailleurs…) n'est exposée.
+ * rétrogradation décidée par un admin), créer le rôle (sans permission) d'une nouvelle médaille,
+ * poster les annonces (médailles, promotions) dans le salon d'annonce configuré et lire les messages
+ * d'un salon ou d'un fil auquel il a accès (import dans un dossier militaire). Aucune autre action (autres rôles, pseudos, messages ailleurs…) n'est exposée.
  * Deux implémentations : `live` (API REST Discord via le jeton du bot) et `mock` (démo/tests).
  */
 export interface DiscordGateway {
@@ -59,6 +80,14 @@ export interface DiscordGateway {
   createRole(name: string): Promise<string>;
   /** Poste dans le salon d'annonce configuré (le seul où le bot écrit). Retourne l'identifiant du message. */
   postAnnouncement(payload: DiscordMessagePayload): Promise<string>;
+  /**
+   * Messages d'un salon ou d'un fil du serveur (du plus ancien au plus récent, `max` au plus),
+   * ou le seul message visé par le lien. Lecture seule ; nécessite « Voir le salon »,
+   * « Voir l'historique des messages » et l'intent « Message Content » pour le texte.
+   */
+  readMessages(link: DiscordLink, max: number): Promise<DiscordReadMessage[]>;
+  /** Télécharge une pièce jointe d'un message lu par `readMessages` (CDN Discord uniquement). */
+  downloadAttachment(url: string, maxBytes: number): Promise<Buffer>;
   checkIntegration(): Promise<{ ok: boolean; checks: { label: string; ok: boolean; detail?: string }[] }>;
 }
 

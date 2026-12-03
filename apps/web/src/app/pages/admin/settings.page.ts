@@ -11,10 +11,12 @@ interface SettingsResponse {
   guildId: string | null;
   settings: AppSettings;
   /** Rôles « État-major » (Admin) et « 501e » (Membre), fixés par l'environnement. */
-  statusRoles: { adminRoleId: string; memberRoleId: string };
+  statusRoles: { adminRoleId: string; memberRoleId: string; prisonRoleId: string };
   ranks: AdminRank[];
   responsibilities: AdminResponsibility[];
   companies: AdminCompany[];
+  /** Membres pouvant être désignés chefs de pôle. */
+  members: { id: string; displayName: string }[];
 }
 
 @Component({
@@ -175,6 +177,23 @@ export class SettingsPage {
       await this.load();
     } catch (err) {
       this.toast.error((err as ApiError).message);
+    }
+  }
+
+  // --- Chefs de pôle --------------------------------------------------------------------
+
+  protected poles(d: SettingsResponse) {
+    return d.responsibilities.filter((r) => r.kind === 'pole');
+  }
+
+  protected async saveLeader(r: AdminResponsibility) {
+    try {
+      await this.api.put(`/admin/responsibilities/${r.id}/leader`, { userId: r.leaderId || null });
+      this.toast.success(r.leaderId ? `Chef du pôle « ${r.name} » enregistré.` : `Le pôle « ${r.name} » n'a plus de chef.`);
+      await this.load();
+    } catch (err) {
+      this.toast.error((err as ApiError).message);
+      await this.load();
     }
   }
 

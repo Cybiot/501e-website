@@ -1,0 +1,212 @@
+/* Fil d'une affaire du dossier militaire : messages, captures, saisie et visionneuse. */
+:host {
+  display: block;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--border);
+}
+
+.thread {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.thread__empty {
+  padding: var(--space-2) 0;
+}
+
+.msg {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.msg--discord {
+  box-shadow: inset 3px 0 0 #5865f2;
+}
+.msg__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.msg__author {
+  font-size: var(--fs-sm);
+}
+.msg__src {
+  text-decoration: none;
+  font-size: var(--fs-xs);
+}
+.msg__actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 2px;
+}
+.msg__body {
+  margin: var(--space-1) 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.msg__edit {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.shots {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.shots__btn {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-1);
+  cursor: zoom-in;
+}
+.shots__btn:hover,
+.shots__btn:focus-visible {
+  border-color: var(--gold);
+}
+.shots__btn img {
+  display: block;
+  width: 136px;
+  height: 96px;
+  object-fit: cover;
+  object-position: top left;
+}
+
+/* Saisie */
+.composer {
+  position: relative;
+  margin-top: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+}
+.composer--drag {
+  border-color: var(--gold);
+}
+.composer__input {
+  width: 100%;
+  border: none;
+  background: none;
+  resize: vertical;
+  min-height: 3em;
+}
+.composer__input:focus {
+  box-shadow: none;
+}
+.composer__files {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.composer__files li {
+  position: relative;
+}
+.composer__files img {
+  display: block;
+  width: 88px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+.composer__remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+.composer__drop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--gold-text, var(--text));
+  font-weight: 600;
+  pointer-events: none;
+}
+.composer__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+.composer__bar label {
+  cursor: pointer;
+}
+.composer__send {
+  margin-left: auto;
+}
+
+.import {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+.import__row {
+  display: flex;
+  gap: var(--space-2);
+}
+.import__row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Visionneuse plein écran */
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: rgb(0 0 0 / 0.88);
+  cursor: zoom-out;
+}
+.viewer img {
+  max-width: 100%;
+  max-height: calc(100vh - 120px);
+  object-fit: contain;
+  border-radius: var(--radius);
+  cursor: default;
+}
+.viewer__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  color: #fff;
+  cursor: default;
+}
+.viewer__bar span {
+  overflow-wrap: anywhere;
+}

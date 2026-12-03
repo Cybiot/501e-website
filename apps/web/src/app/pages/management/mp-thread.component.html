@@ -1,0 +1,176 @@
+<ol class="thread" aria-label="Fil de l’affaire">
+  @for (m of entry().messages; track m.id) {
+    <li class="msg" [class.msg--discord]="m.source === 'discord'">
+      <div class="msg__head">
+        <strong class="msg__author">{{ m.authorName ?? 'Auteur inconnu' }}</strong>
+        @if (m.source === 'discord') {
+          @if (m.discordUrl) {
+            <a class="badge msg__src" [href]="m.discordUrl" target="_blank" rel="noopener noreferrer" title="Voir le message sur Discord">
+              <app-icon name="message" [size]="11" /> Discord
+            </a>
+          } @else {
+            <span class="badge msg__src"><app-icon name="message" [size]="11" /> Discord</span>
+          }
+        }
+        <time class="mono small muted" [attr.datetime]="m.postedAt">{{ m.postedAt | date: 'dd/MM/yyyy HH:mm' }}</time>
+        @if (m.source === 'site' && m.updatedAt !== m.createdAt) {
+          <span class="small muted">(modifié)</span>
+        }
+        <span class="msg__actions">
+          @if (canEdit(m)) {
+            <button type="button" class="btn btn--ghost btn--sm" (click)="editing.set({ id: m.id, body: m.body ?? '' })" aria-label="Modifier le message">
+              <app-icon name="pencil" [size]="13" />
+            </button>
+          }
+          @if (canDelete(m)) {
+            <button type="button" class="btn btn--ghost btn--sm" (click)="remove(m)" aria-label="Supprimer le message">
+              <app-icon name="trash" [size]="13" />
+            </button>
+          }
+        </span>
+      </div>
+
+      @if (editing()?.id === m.id) {
+        <form class="msg__edit" (submit)="$event.preventDefault(); saveEdit()">
+          <textarea
+            class="textarea"
+            rows="3"
+            maxlength="4000"
+            name="edit"
+            aria-label="Texte du message"
+            [ngModel]="editing()!.body"
+            (ngModelChange)="editing.set({ id: m.id, body: $event })"
+          ></textarea>
+          <div class="row" style="gap: var(--space-2)">
+            <button type="button" class="btn btn--ghost btn--sm" (click)="editing.set(null)">Annuler</button>
+            <button type="submit" class="btn btn--primary btn--sm">Enregistrer</button>
+          </div>
+        </form>
+      } @else if (m.body) {
+        <p class="msg__body">{{ m.body }}</p>
+      }
+
+      @if (m.attachments.length) {
+        <ul class="shots" aria-label="Captures d’écran">
+          @for (a of m.attachments; track a.id) {
+            <li>
+              <button type="button" class="shots__btn" (click)="open(a)" [attr.aria-label]="'Agrandir ' + a.name" [title]="a.name">
+                <img [src]="a.url" [alt]="a.name" loading="lazy" [attr.width]="a.width" [attr.height]="a.height" />
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    </li>
+  } @empty {
+    <li class="thread__empty small muted">
+      Aucun message.
+      @if (!readonly()) {
+        Écris le premier ci-dessous, colle une capture (Ctrl+V) ou importe un fil Discord.
+      }
+    </li>
+  }
+</ol>
+
+@if (!readonly()) {
+  <form
+    class="composer"
+    [class.composer--drag]="dragging()"
+    (submit)="$event.preventDefault(); send()"
+    (dragover)="onDragOver($event)"
+    (dragleave)="onDragLeave($event)"
+    (drop)="onDrop($event)"
+  >
+    <textarea
+      class="textarea composer__input"
+      rows="2"
+      maxlength="4000"
+      name="body"
+      placeholder="Écrire un message… Ctrl+V pour coller une capture, Ctrl+Entrée pour envoyer"
+      aria-label="Nouveau message"
+      [ngModel]="body()"
+      (ngModelChange)="body.set($event)"
+      (paste)="onPaste($event)"
+      (keydown)="onKeydown($event)"
+    ></textarea>
+
+    @if (files().length) {
+      <ul class="composer__files" aria-label="Captures à envoyer">
+        @for (f of files(); track f.preview; let i = $index) {
+          <li>
+            <img [src]="f.preview" [alt]="f.file.name" />
+            <button type="button" class="composer__remove" (click)="removeFile(i)" [attr.aria-label]="'Retirer ' + f.file.name">
+              <app-icon name="x" [size]="12" />
+            </button>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (dragging()) {
+      <div class="composer__drop" aria-hidden="true"><app-icon name="image" [size]="20" /> Dépose tes captures ici</div>
+    }
+
+    <div class="composer__bar">
+      <label class="btn btn--ghost btn--sm" title="Joindre des captures (JPG, PNG, WebP)">
+        <app-icon name="image" [size]="14" /> Captures
+        <input #picker type="file" accept="image/png,image/jpeg,image/webp" multiple hidden (change)="onPick(picker)" />
+      </label>
+      <button type="button" class="btn btn--ghost btn--sm" [attr.aria-expanded]="importOpen()" (click)="importOpen.set(!importOpen())">
+        <app-icon name="download" [size]="14" /> Importer de Discord
+      </button>
+      <button type="submit" class="btn btn--primary btn--sm composer__send" [disabled]="!canSend()">
+        @if (sending()) {
+          <app-icon name="loader" class="spin" [size]="14" />
+        } @else {
+          <app-icon name="send" [size]="14" />
+        }
+        Envoyer
+      </button>
+    </div>
+  </form>
+
+  @if (importOpen()) {
+    <form class="import" (submit)="$event.preventDefault(); importDiscord()">
+      <label class="small" for="import-{{ entry().id }}">Lien du fil, du salon ou d’un message Discord</label>
+      <div class="import__row">
+        <input
+          id="import-{{ entry().id }}"
+          class="input"
+          type="url"
+          name="url"
+          placeholder="https://discord.com/channels/…"
+          [ngModel]="importUrl()"
+          (ngModelChange)="importUrl.set($event)"
+        />
+        <button type="submit" class="btn btn--sm" [disabled]="importing() || !importUrl().trim()">
+          @if (importing()) {
+            <app-icon name="loader" class="spin" [size]="14" />
+          }
+          Importer
+        </button>
+      </div>
+      <p class="field__hint">
+        Sur Discord : clic droit sur le fil (ou sur un message) puis « Copier le lien ». Le lien d’un fil importe tous ses messages, du
+        plus ancien au plus récent ; un nouvel import n’ajoute que les messages pas encore versés. Les captures sont copiées sur le site.
+      </p>
+    </form>
+  }
+}
+
+@if (viewed(); as a) {
+  <div class="viewer" role="dialog" aria-modal="true" [attr.aria-label]="a.name" (click)="viewer.set(null)">
+    <img [src]="a.url" [alt]="a.name" (click)="$event.stopPropagation()" />
+    <div class="viewer__bar" (click)="$event.stopPropagation()">
+      @if (gallery().length > 1) {
+        <button type="button" class="btn btn--sm" (click)="step(-1)" aria-label="Capture précédente"><app-icon name="chevron-left" [size]="16" /></button>
+      }
+      <span class="small">{{ a.name }} · {{ viewer()! + 1 }} / {{ gallery().length }}</span>
+      @if (gallery().length > 1) {
+        <button type="button" class="btn btn--sm" (click)="step(1)" aria-label="Capture suivante"><app-icon name="chevron-right" [size]="16" /></button>
+      }
+      <a class="btn btn--sm" [href]="a.url" target="_blank" rel="noopener" aria-label="Ouvrir dans un onglet"><app-icon name="external" [size]="14" /></a>
+      <button type="button" class="btn btn--sm" (click)="viewer.set(null)" aria-label="Fermer"><app-icon name="x" [size]="16" /></button>
+    </div>
+  </div>
+}

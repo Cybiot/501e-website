@@ -17,6 +17,8 @@ export const memberInclude = {
     include: { responsibility: true },
     orderBy: [{ responsibility: { order: 'asc' } }, { responsibility: { name: 'asc' } }],
   },
+  /** Pôles dont le membre est responsable (choisis dans les paramètres). */
+  ledPoles: { where: { kind: 'pole' } },
   awards: {
     where: officialAward,
     include: { medal: true },
@@ -51,17 +53,29 @@ export function medalImageFor(m: MedalImages, tier: MedalTier | null | undefined
   return (tier && byTier[tier]) || m.imageUrl;
 }
 
+type MedalScales = { imageScale: number; imageScaleBronze?: number; imageScaleSilver?: number; imageScaleGold?: number };
+
+/** Échelle de l'image affichée pour un palier (celle de l'image de base si le palier n'a pas d'image). */
+export function medalScaleFor(m: MedalImages & MedalScales, tier: MedalTier | null | undefined) {
+  const byTier = {
+    bronze: m.imageBronzeUrl ? m.imageScaleBronze : undefined,
+    silver: m.imageSilverUrl ? m.imageScaleSilver : undefined,
+    gold: m.imageGoldUrl ? m.imageScaleGold : undefined,
+  };
+  return (tier && byTier[tier]) || m.imageScale;
+}
+
 const tierRank = (t: MedalTier | null) => (t ? MEDAL_TIERS.indexOf(t) : -1);
 
 export const presentMedal = (
-  m: { id: string; name: string; description: string; category: string; imageScale: number } & MedalImages,
+  m: { id: string; name: string; description: string; category: string } & MedalImages & MedalScales,
   tier: MedalTier | null = null,
 ) => ({
   id: m.id,
   name: m.name,
   description: m.description,
   imageUrl: medalImageFor(m, tier),
-  imageScale: m.imageScale,
+  imageScale: medalScaleFor(m, tier),
   category: m.category,
   tiered: isTiered(m),
   tier: isTiered(m) ? tier : null,
@@ -119,6 +133,21 @@ export const loadCompanyIndex = (): Promise<CompanyIndex> =>
     },
   });
 
+/** Responsabilités de commandement, reconnues par leur nom (« CO - Commanding Officer »…). */
+export const COMMAND_ROLES = [
+  { key: 'co', pattern: /commanding officer/i },
+  { key: 'xo', pattern: /executive officer/i },
+  { key: 'pl', pattern: /platoon leader/i },
+] as const;
+export type CommandRole = (typeof COMMAND_ROLES)[number]['key'];
+
+/** Fonction de commandement tenue, d'après les noms des responsabilités (CO avant XO avant PL). */
+export const commandOf = (responsibilityNames: string[]): CommandRole | null =>
+  COMMAND_ROLES.find((c) => responsibilityNames.some((n) => c.pattern.test(n)))?.key ?? null;
+
+/** Le camp Toccoa n'a pas de « Commandement » : ses CO/XO sont rangés avec les instructeurs. */
+export const TOCCOA_SLUG = 'camp-toccoa';
+
 /** Grades rattachés d'office à l'état-major (Lt.Col, Col). */
 export const isStaffRank = (rank: { branch: string } | null | undefined) => rank?.branch === 'staff';
 export const isVeteranRank = (rank: { branch: string } | null | undefined) => rank?.branch === 'veteran';
@@ -147,6 +176,24 @@ export function companyOf(roleIds: string[], rank: { branch: string } | null, co
   return null;
 }
 
+/**
+ * Responsabilités d'un membre, dans l'ordre configuré. Un pôle dont il est responsable s'affiche
+ * « Responsable - <pôle> », même sans le rôle Discord du pôle.
+ */
+function memberResponsibilities(u: Pick<MemberWithRelations, 'responsibilities' | 'ledPoles'>) {
+  const led = new Set(u.ledPoles.map((p) => p.id));
+  const held = u.responsibilities.map((r) => r.responsibility);
+  const all = [...held, ...u.ledPoles.filter((p) => !held.some((h) => h.id === p.id))];
+  all.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'fr'));
+  return all.map((r) => ({
+    id: r.id,
+    name: led.has(r.id) ? `Responsable - ${r.name}` : r.name,
+    kind: r.kind,
+    lead: led.has(r.id),
+    description: r.description,
+  }));
+}
+
 /** Carte membre (liste) : informations publiques uniquement. */
 export function presentMemberCard(u: MemberWithRelations, companies: CompanyIndex = []) {
   // Médailles regroupées : une entrée par médaille avec le nombre d'obtentions,
@@ -167,11 +214,7 @@ export function presentMemberCard(u: MemberWithRelations, companies: CompanyInde
     avatarUrl: avatarOf(u),
     rank: presentRank(u.rank),
     tagline: u.profile?.tagline ?? null,
-    responsibilities: u.responsibilities.map((r) => ({
-      id: r.responsibility.id,
-      name: r.responsibility.name,
-      kind: r.responsibility.kind,
-    })),
+    responsibilities: memberResponsibilities(u).map(({ description: _, ...r }) => r),
     medals,
     medalsTotal: u.awards.length,
     joinedAt: u.joinedAt,
@@ -183,12 +226,7 @@ export function presentMemberCard(u: MemberWithRelations, companies: CompanyInde
 export function presentMemberDetail(u: MemberWithRelations, companies: CompanyIndex = []) {
   return {
     ...presentMemberCard(u, companies),
-    responsibilities: u.responsibilities.map((r) => ({
-      id: r.responsibility.id,
-      name: r.responsibility.name,
-      kind: r.responsibility.kind,
-      description: r.responsibility.description,
-    })),
+    responsibilities: memberResponsibilities(u),
     awards: u.awards.map((a) => ({
       id: a.id,
       medal: presentMedal(a.medal, a.tier),

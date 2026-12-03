@@ -9,14 +9,15 @@ import { discord } from '../../discord/index.js';
 import { MEDAL_CATEGORIES } from '../../data/medals.js';
 import { buildAnnouncementMessages } from '../../lib/announcement.js';
 import { audit } from '../../lib/audit.js';
-import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
-import { logger } from '../../lib/logger.js';
+import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { discordFailure } from '../../lib/discord-failure.js';
 import { importMedalsFromRoles } from '../../lib/medal-import.js';
-import { notifyAdmins } from '../../lib/notify.js';
 import { avatarOf, isTiered, officialAward, presentMedal, presentRank } from '../../lib/presenters.js';
 import { getSettings, type AppSettings } from '../../lib/settings.js';
 import { deleteFile, fileUrl, storeMedalImage } from '../../lib/storage.js';
+import { resolveMemberId, searchUnregisteredMembers, UNREGISTERED_PREFIX } from '../../lib/unregistered-members.js';
 import { parse } from '../../lib/validate.js';
+import { LISTED_STATUSES } from '../../lib/member-status.js';
 
 export const medalsAdminRouter = Router();
 
@@ -50,13 +51,7 @@ const imageUrlsOf = (m: Pick<Medal, ImageColumn>) =>
 const PARTIAL_TIERS = 'Une médaille à paliers doit avoir ses trois images de palier (bronze, argent et or).';
 
 /** Erreur Discord : journalisée, notifiée aux admins, renvoyée en 502 pour permettre de réessayer. */
-export async function discordFailure(err: unknown, action: string, req: Parameters<typeof audit>[0]['req']) {
-  const message = (err as Error).message;
-  logger.error({ err: message, action }, 'Action Discord en échec');
-  await audit({ action: 'discord.error', req, metadata: { action, message } });
-  await notifyAdmins('discord_error', { action, message });
-  return new HttpError(502, 'DISCORD_ERROR', `Discord n'a pas pu exécuter l'action (${message}). Réessaie dans un instant.`);
-}
+export { discordFailure };
 
 const storedKeyOf = (imageUrl: string) =>
   imageUrl.startsWith('/api/files/') ? imageUrl.slice('/api/files/'.length) : null;
@@ -93,6 +88,7 @@ medalsAdminRouter.get('/medals', async (_req, res) => {
     items: medals.map((m) => ({
       ...presentMedal(m),
       tierImages: isTiered(m) ? { bronze: m.imageBronzeUrl, silver: m.imageSilverUrl, gold: m.imageGoldUrl } : null,
+      tierScales: { bronze: m.imageScaleBronze, silver: m.imageScaleSilver, gold: m.imageScaleGold },
       order: m.order,
       isActive: m.isActive,
       repeatable: m.repeatable,
@@ -107,6 +103,8 @@ medalsAdminRouter.get('/medals', async (_req, res) => {
 });
 
 const MEDAL_SCALE = { min: 50, max: 300 } as const;
+
+const scaleField = z.coerce.number().int().min(MEDAL_SCALE.min).max(MEDAL_SCALE.max);
 
 const boolField = z.preprocess((v) => (typeof v === 'string' ? v === 'true' : v), z.boolean());
 
@@ -124,8 +122,12 @@ const MedalPatch = z.object({
   description: z.string().trim().min(2).max(500),
   category: z.string().trim().min(2).max(40),
   order: z.coerce.number().int().min(0).max(9999),
-  /** Échelle d'affichage de l'image, en % (50 à 300). */
-  imageScale: z.coerce.number().int().min(MEDAL_SCALE.min).max(MEDAL_SCALE.max),
+  /** Échelle d'affichage de l'image de base, en % (50 à 300). */
+  imageScale: scaleField,
+  /** Échelles d'affichage des images de palier, en % (50 à 300), indépendantes de l'image de base. */
+  imageScaleBronze: scaleField,
+  imageScaleSilver: scaleField,
+  imageScaleGold: scaleField,
   repeatable: boolField,
   isActive: boolField,
   /** Retire les images de palier : la médaille redevient sans palier. */
@@ -143,6 +145,9 @@ const MedalPatch = z.object({
 const MedalFields = MedalPatch.extend({
   order: MedalPatch.shape.order.default(0),
   imageScale: MedalPatch.shape.imageScale.default(100),
+  imageScaleBronze: MedalPatch.shape.imageScaleBronze.default(100),
+  imageScaleSilver: MedalPatch.shape.imageScaleSilver.default(100),
+  imageScaleGold: MedalPatch.shape.imageScaleGold.default(100),
   repeatable: MedalPatch.shape.repeatable.default(true),
   isActive: MedalPatch.shape.isActive.default(true),
   removeTiers: MedalPatch.shape.removeTiers.default(false),
@@ -219,6 +224,9 @@ medalsAdminRouter.post('/medals', medalUpload, async (req, res) => {
       category: body.category,
       order: body.order,
       imageScale: body.imageScale,
+      imageScaleBronze: body.imageScaleBronze,
+      imageScaleSilver: body.imageScaleSilver,
+      imageScaleGold: body.imageScaleGold,
       repeatable: body.repeatable,
       isActive: body.isActive,
       imageUrl: stored.imageUrl!,
@@ -261,6 +269,9 @@ medalsAdminRouter.patch('/medals/:id', medalUpload, async (req, res) => {
       category: body.category,
       order: body.order,
       imageScale: body.imageScale,
+      imageScaleBronze: body.imageScaleBronze,
+      imageScaleSilver: body.imageScaleSilver,
+      imageScaleGold: body.imageScaleGold,
       repeatable: body.repeatable,
       isActive: body.isActive,
       ...roles,
@@ -313,12 +324,17 @@ medalsAdminRouter.delete('/medals/:id', async (req, res) => {
 
 // --- Attribution -----------------------------------------------------------------------------------
 
-/** Autocomplétion des membres (avec les médailles déjà détenues, pour prévenir les doublons). */
+/**
+ * Autocomplétion des membres (avec les médailles déjà détenues, pour prévenir les doublons).
+ * `discord=1` : ajoute les membres du serveur Discord qui ne se sont jamais connectés (identifiant
+ * `discord:<id>`, `unregistered: true`) ; leur fiche est créée au moment de l'attribution ou de la promotion.
+ */
 medalsAdminRouter.get('/members/search', async (req, res) => {
   const q = parse(z.string().trim().max(60).default(''), req.query.q);
+  const withDiscord = req.query.discord === '1';
   const users = await prisma.user.findMany({
     where: {
-      status: { in: ['member', 'admin'] },
+      status: { in: LISTED_STATUSES },
       deletedAt: null,
       ...(q ? { displayName: { contains: q, mode: 'insensitive' } } : {}),
     },
@@ -326,15 +342,25 @@ medalsAdminRouter.get('/members/search', async (req, res) => {
     orderBy: { displayName: 'asc' },
     take: 15,
   });
-  res.json(
-    users.map((u) => ({
+  const unregistered = withDiscord ? await searchUnregisteredMembers(q) : [];
+  res.json([
+    ...users.map((u) => ({
       id: u.id,
       displayName: u.displayName,
       avatarUrl: avatarOf(u),
       rank: presentRank(u.rank),
       medalIds: u.awards.map((a) => a.medalId),
+      unregistered: u.unclaimed,
     })),
-  );
+    ...unregistered.map((m) => ({
+      id: `${UNREGISTERED_PREFIX}${m.discordId}`,
+      displayName: m.displayName,
+      avatarUrl: m.avatarUrl,
+      rank: m.rank,
+      medalIds: [],
+      unregistered: true,
+    })),
+  ]);
 });
 
 const awardReason = z.string().trim().min(3, 'Le motif est obligatoire.').max(200, '200 caractères maximum.');
@@ -382,6 +408,8 @@ async function withAwardLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 medalsAdminRouter.post('/awards', async (req, res) => {
   const body = parse(AwardBody, req.body);
+  // Membre Discord jamais connecté : sa fiche est créée maintenant (mode dégradé).
+  body.userId = await resolveMemberId(body.userId, req);
   await withAwardLock(`${body.userId}:${body.medalId}`, () => createAward(req, res, body));
 });
 
@@ -395,7 +423,7 @@ async function createAward(req: Request, res: Response, body: z.infer<typeof Awa
   }
 
   const [user, medal] = await Promise.all([
-    prisma.user.findFirst({ where: { id: body.userId, status: { in: ['member', 'admin'] }, deletedAt: null } }),
+    prisma.user.findFirst({ where: { id: body.userId, status: { in: LISTED_STATUSES }, deletedAt: null } }),
     prisma.medal.findUnique({ where: { id: body.medalId } }),
   ]);
   if (!user) throw notFound('Membre introuvable.');
@@ -532,7 +560,7 @@ const promotionInclude = { user: true, fromRank: true, toRank: true } as const;
 /** Promotions en attente, limitées aux personnes toujours membres. */
 const pendingPromotionsWhere = {
   announcedAt: null,
-  user: { status: { in: ['member', 'admin'] }, deletedAt: null },
+  user: { status: { in: LISTED_STATUSES }, deletedAt: null },
 } satisfies Prisma.RankPromotionWhereInput;
 
 const presentPromotion = (p: Prisma.RankPromotionGetPayload<{ include: typeof promotionInclude }>) => ({

@@ -1,6 +1,6 @@
 <div class="row row--between">
   <h1 class="admin-title">Attribution des médailles</h1>
-  <a routerLink="/admin/medailles/catalogue" class="btn btn--sm"><app-icon name="list" [size]="14" /> Catalogue</a>
+  <a [routerLink]="section.catalog" class="btn btn--sm"><app-icon name="list" [size]="14" /> Catalogue</a>
 </div>
 
 <div class="admin-grid">
@@ -33,12 +33,18 @@
               <app-avatar [src]="m.avatarUrl" [name]="m.displayName" [size]="28" [alt]="false" />
               <span>{{ m.displayName }}</span>
               <span class="small muted">{{ m.rank?.name }}</span>
+              @if (m.unregistered) {
+                <span class="badge" title="Ne s'est jamais connecté au site">Non inscrit</span>
+              }
             </li>
           }
         </ul>
       }
       @if (selectedMember(); as m) {
         <p class="field__hint"><app-icon name="check" [size]="12" /> {{ m.displayName }} · {{ m.medalIds.length }} décoration(s)</p>
+        @if (m.unregistered) {
+          <p class="field__hint">Ne s'est jamais connecté au site : la médaille est enregistrée sur une fiche minimale (pseudo et rôles Discord), masquée au public jusqu'à sa première connexion.</p>
+        }
       }
     </div>
 
@@ -53,7 +59,7 @@
             <span>{{ m.name }}</span>
           </label>
         } @empty {
-          <p class="small muted">Aucune médaille active. <a routerLink="/admin/medailles/catalogue">Créer une médaille</a></p>
+          <p class="small muted">Aucune médaille active. <a [routerLink]="section.catalog">Créer une médaille</a></p>
         }
       </div>
       @if (selectedMedal(); as sm) {
@@ -68,7 +74,7 @@
             @for (t of tiers; track t) {
               <label class="medal-option" [class.selected]="selectedTier() === t">
                 <input type="radio" name="tier" class="sr-only" [checked]="selectedTier() === t" (change)="selectedTier.set(t); resetKey()" />
-                <img class="medal-img" [src]="images[t]" [style.--medal-scale]="sm.imageScale / 100" alt="" width="64" height="32" />
+                <img class="medal-img" [src]="images[t]" [style.--medal-scale]="sm.tierScales[t] / 100" alt="" width="64" height="32" />
                 <span>{{ tierLabels[t] }}</span>
               </label>
             }
@@ -169,63 +175,6 @@
   </section>
 </div>
 
-<section class="card" style="margin-top: var(--space-5)" aria-labelledby="unaward-title">
-  <h2 id="unaward-title" class="card-title">Médailles d'un membre</h2>
-  <p class="small muted">Modifie le motif d'une médaille déjà annoncée, ou désattribue-la : elle disparaît alors du site, sans annonce sur Discord.</p>
-  <div class="field combo" style="max-width: 420px">
-    <label for="unaward-member">Membre</label>
-    <div class="input-icon">
-      <app-icon name="search" [size]="16" />
-      <input
-        id="unaward-member"
-        class="input"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-controls="unaward-results"
-        [attr.aria-expanded]="unawardResults().length > 0"
-        placeholder="Rechercher par pseudo…"
-        [(ngModel)]="unawardQuery"
-        (ngModelChange)="onUnawardInput($event)"
-        autocomplete="off"
-      />
-    </div>
-    @if (unawardResults().length && !unawardMember()) {
-      <ul class="combo__list" id="unaward-results" role="listbox">
-        @for (m of unawardResults(); track m.id) {
-          <li role="option" [attr.aria-selected]="false" (mousedown)="$event.preventDefault(); pickUnawardMember(m)">
-            <app-avatar [src]="m.avatarUrl" [name]="m.displayName" [size]="28" [alt]="false" />
-            <span>{{ m.displayName }}</span>
-            <span class="small muted">{{ m.rank?.name }}</span>
-          </li>
-        }
-      </ul>
-    }
-  </div>
-  @if (unawardMember()) {
-    @if (unawardAwards(); as list) {
-      <ul class="pending">
-        @for (a of list; track a.id) {
-          <li>
-            <img class="medal-img" [src]="a.medal.imageUrl" [style.--medal-scale]="a.medal.imageScale / 100" alt="" width="48" height="24" />
-            <div class="pending__body">
-              <strong>{{ label(a.medal) }}</strong>
-              <ng-container *ngTemplateOutlet="reasonBlock; context: { $implicit: a }" />
-              <span class="small muted mono">Annoncée le {{ a.announcedAt | date: 'dd/MM/yyyy' }}</span>
-            </div>
-            <button type="button" class="btn btn--danger btn--sm" (click)="unaward(a)" [attr.aria-label]="'Désattribuer ' + a.medal.name">
-              <app-icon name="x" [size]="14" /> Désattribuer
-            </button>
-          </li>
-        } @empty {
-          <li class="empty" style="padding: var(--space-4)"><span>Aucune médaille annoncée pour ce membre.</span></li>
-        }
-      </ul>
-    } @else {
-      <div class="skeleton" style="height: 80px"></div>
-    }
-  }
-</section>
-
 <section class="card" style="margin-top: var(--space-5)" aria-labelledby="history-title">
   <h2 id="history-title" class="card-title">Historique des annonces</h2>
   @if (history().length) {
@@ -276,7 +225,9 @@
         } @else {
           <span class="mono">{{ p.channelId || 'non configuré' }}</span>
         }
-        · <a routerLink="/admin/parametres">changer</a>
+        @if (section.settings; as settings) {
+          · <a [routerLink]="settings">changer</a>
+        }
       </p>
       <div class="discord-preview">
         @for (msg of p.messages; track $index) {

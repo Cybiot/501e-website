@@ -10,7 +10,9 @@ import { csrf } from './lib/csrf.js';
 import { errorHandler, notFoundHandler } from './lib/errors.js';
 import { logger } from './lib/logger.js';
 import { adminRouter } from './routes/admin/index.js';
+import { managementRouter } from './routes/management.js';
 import { authRouter } from './routes/auth.js';
+import { eventsPublicRouter } from './routes/events.js';
 import { filesRouter } from './routes/files.js';
 import { internalRouter } from './routes/internal.js';
 import { mapRouter } from './routes/map.js';
@@ -66,6 +68,8 @@ export function createApp() {
   app.use('/api/me', meRouter);
   app.use('/api/map', mapRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/gestion', managementRouter);
+  app.use('/api', eventsPublicRouter);
   app.use('/api', publicRouter);
 
   app.use(notFoundHandler);

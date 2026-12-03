@@ -6,7 +6,7 @@ import { deleteUserData } from '../lib/gdpr.js';
 import { logger } from '../lib/logger.js';
 import { refreshRankPrefixes } from '../lib/rank-prefix.js';
 import { notifyAdmins } from '../lib/notify.js';
-import { deleteFile } from '../lib/storage.js';
+import { deleteFile, deleteFilesQuietly } from '../lib/storage.js';
 
 const DAY = 24 * 3600 * 1000;
 const monthsAgo = (m: number) => {
@@ -14,6 +14,7 @@ const monthsAgo = (m: number) => {
   d.setMonth(d.getMonth() - m);
   return d;
 };
+const yearsAgo = (y: number) => monthsAgo(12 * y);
 
 /**
  * Purges RGPD (limitation de la conservation) :
@@ -22,6 +23,8 @@ const monthsAgo = (m: number) => {
  * - anciens membres (rôle perdu) > 30 jours : compte supprimé ;
  * - connectés jamais membres, inactifs > 30 jours : compte supprimé ;
  * - comptes inactifs > 24 mois : notification à 23 mois puis suppression ;
+ * - dossiers militaires des comptes supprimés depuis plus de 5 ans : fiche d'archive, affaires,
+ *   fil et captures d'écran effacés ;
  * - sessions expirées.
  */
 export async function runRetention() {
@@ -44,9 +47,12 @@ export async function runRetention() {
   const departed = await prisma.user.findMany({
     where: {
       status: 'none',
+      deletedAt: null, // fiches d'archive (dossier militaire d'un compte supprimé) : conservées
       OR: [
         { leftAt: { lt: new Date(now - config.DEPARTED_MEMBER_RETENTION_DAYS * DAY) } },
         { leftAt: null, lastLoginAt: { lt: new Date(now - config.DEPARTED_MEMBER_RETENTION_DAYS * DAY) } },
+        // Fiche créée depuis Discord (jamais connecté) sans rôle de membre ni départ daté : même délai.
+        { leftAt: null, lastLoginAt: null, unclaimed: true, createdAt: { lt: new Date(now - config.DEPARTED_MEMBER_RETENTION_DAYS * DAY) } },
       ],
     },
     select: { id: true },
@@ -56,17 +62,35 @@ export async function runRetention() {
   const inactiveLimit = monthsAgo(config.INACTIVE_ACCOUNT_MONTHS);
   const warnLimit = monthsAgo(config.INACTIVE_ACCOUNT_MONTHS - 1);
   const toWarn = await prisma.user.findMany({
-    where: { lastLoginAt: { lt: warnLimit, gte: inactiveLimit }, inactivityNotifiedAt: null },
+    where: { lastLoginAt: { lt: warnLimit, gte: inactiveLimit }, inactivityNotifiedAt: null, deletedAt: null },
   });
   for (const u of toWarn) {
     await notifyAdmins('inactive_account', { userId: u.id, displayName: u.displayName, lastLoginAt: u.lastLoginAt?.toISOString() ?? null });
     await prisma.user.update({ where: { id: u.id }, data: { inactivityNotifiedAt: new Date() } });
   }
   const inactive = await prisma.user.findMany({
-    where: { lastLoginAt: { lt: inactiveLimit }, inactivityNotifiedAt: { not: null } },
+    where: { lastLoginAt: { lt: inactiveLimit }, inactivityNotifiedAt: { not: null }, deletedAt: null },
     select: { id: true },
   });
   for (const u of inactive) await deleteUserData(u.id, 'retention');
+
+  // Fiches d'archive (compte supprimé, dossier militaire conservé) au-delà du délai : tout est effacé.
+  // La cascade supprime affaires, messages et pièces jointes ; les fichiers des captures sont retirés ensuite.
+  // Une personne revenue entre-temps a une fiche réactivée (`deletedAt` nul) : elle n'est pas concernée.
+  const archives = await prisma.user.findMany({
+    where: { deletedAt: { lt: yearsAgo(config.MILITARY_RECORD_RETENTION_YEARS) } },
+    select: { id: true },
+  });
+  for (const a of archives) {
+    const files = await prisma.militaryRecordAttachment.findMany({
+      where: { message: { entry: { userId: a.id } } },
+      select: { storageKey: true },
+    });
+    await prisma.user.delete({ where: { id: a.id } });
+    await deleteFilesQuietly(files.map((f) => f.storageKey), (err, key) =>
+      logger.error({ err: err.message, key }, 'Purge des dossiers militaires : suppression de fichier impossible'),
+    );
+  }
 
   const sessions = await prisma.session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
 
@@ -77,6 +101,7 @@ export async function runRetention() {
     departedAccounts: departed.length,
     inactiveWarned: toWarn.length,
     inactiveDeleted: inactive.length,
+    militaryRecordsPurged: archives.length,
     sessions: sessions.count,
   };
   if (Object.values(summary).some((n) => n > 0)) {

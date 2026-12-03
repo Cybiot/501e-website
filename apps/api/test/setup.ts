@@ -8,6 +8,7 @@ process.env.INTERNAL_API_TOKEN = 'test-internal-token-0123456789abcdef';
 process.env.DISCORD_MODE = 'mock';
 process.env.DISCORD_MEMBER_ROLE_ID = 'role-member';
 process.env.DISCORD_ADMIN_ROLE_ID = 'role-admin';
+process.env.DISCORD_PRISON_ROLE_ID = 'role-prison';
 process.env.DISCORD_ANNOUNCE_CHANNEL_ID = 'chan-annonces';
 process.env.DISCORD_INVITE_URL = 'https://discord.gg/test';
 process.env.STORAGE_DIR = './storage-test';

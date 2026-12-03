@@ -1,0 +1,177 @@
+<h1 class="admin-title">Dossiers militaires</h1>
+
+@if (dossiers() !== null) {
+  <ul class="mp-stats" aria-label="Synthèse des dossiers (membres actuels)">
+    <li><strong>{{ stats().soldiers }}</strong><span>soldats</span></li>
+    <li><strong>{{ stats().withEntries }}</strong><span>dossiers renseignés</span></li>
+    <li class="mp-stats--open"><strong>{{ stats().open }}</strong><span>affaires en cours</span></li>
+    @for (k of kinds; track k) {
+      <li [class]="'mp-stats--' + k">
+        <strong>{{ stats().counts[k] }}</strong><span>{{ labels[k].plural | lowercase }}</span>
+      </li>
+    }
+  </ul>
+}
+
+<div class="mp-toolbar">
+  <div class="field" style="margin: 0">
+    <label for="mp-search">Rechercher un membre</label>
+    <div class="input-icon">
+      <app-icon name="search" [size]="16" />
+      <input
+        id="mp-search"
+        class="input"
+        type="search"
+        placeholder="Pseudo, grade ou compagnie…"
+        autocomplete="off"
+        [ngModel]="q()"
+        (ngModelChange)="setFilter('q', $event)"
+        (keydown.enter)="openFirst()"
+      />
+    </div>
+  </div>
+  <div class="field" style="margin: 0">
+    <label for="mp-status">Statut</label>
+    <select id="mp-status" class="select" [ngModel]="status()" (ngModelChange)="setFilter('statut', $event)">
+      <option value="active">Membres actuels</option>
+      <option value="former">Anciens membres</option>
+      <option value="all">Tous</option>
+    </select>
+  </div>
+  <div class="field" style="margin: 0">
+    <label for="mp-kind">Contenu du dossier</label>
+    <select id="mp-kind" class="select" [ngModel]="kind()" (ngModelChange)="setFilter('type', $event)">
+      <option value="">Tous les dossiers</option>
+      <option value="any">Dossiers renseignés</option>
+      <option value="open">Avec une affaire en cours</option>
+      @for (k of kinds; track k) {
+        <option [value]="k">Avec {{ labels[k].label | lowercase }}</option>
+      }
+    </select>
+  </div>
+  <div class="field" style="margin: 0">
+    <label for="mp-sort">Trier par</label>
+    <select id="mp-sort" class="select" [ngModel]="sort()" (ngModelChange)="setFilter('tri', $event)">
+      <option value="name">Pseudo</option>
+      <option value="rank">Grade</option>
+      <option value="recent">Entrée la plus récente</option>
+      <option value="total">Gravité (sanctions, avertissements)</option>
+    </select>
+  </div>
+</div>
+
+@if (dossiers() === null) {
+  <div class="stack">
+    @for (i of [1, 2, 3, 4]; track i) {
+      <div class="skeleton" style="height: 56px"></div>
+    }
+  </div>
+} @else {
+  <p class="small muted" aria-live="polite">{{ results().length }} dossier{{ results().length > 1 ? 's' : '' }}</p>
+  <div class="table-wrap">
+    <table class="table table--stack mp-table">
+      <thead>
+        <tr>
+          <th>Soldat</th>
+          <th>Compagnie</th>
+          <th>Dossier</th>
+          <th>Dernière entrée</th>
+          <th><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (d of results(); track d.id) {
+          <tr>
+            <td data-label="Soldat" class="table__wide">
+              <a class="mp-soldier" [routerLink]="[d.id]">
+                <app-avatar [src]="d.avatarUrl" [name]="d.displayName" [size]="32" [alt]="false" />
+                <span>
+                  <strong>{{ d.displayName }}</strong><br />
+                  <span class="small muted">
+                    {{ d.rank?.name ?? 'Sans grade' }}
+                    @if (!d.active) {
+                      · <span class="badge">Ancien membre</span>
+                    }
+                    @if (d.accountDeleted) {
+                      · <span class="badge">Compte supprimé</span>
+                    }
+                    @if (d.unregistered) {
+                      · <span class="badge" title="Ne s'est jamais connecté au site">Non inscrit</span>
+                    }
+                  </span>
+                </span>
+              </a>
+            </td>
+            <td data-label="Compagnie">{{ d.company ? d.company.name + (d.company.platoon ? ' · ' + d.company.platoon : '') : '—' }}</td>
+            <td data-label="Dossier">
+              @if (d.total) {
+                <span class="mp-counts">
+                  @if (d.open) {
+                    <span class="badge badge--olive" title="Affaires en cours"><app-icon name="clock" [size]="12" /> {{ d.open }} en cours</span>
+                  }
+                  @for (k of kinds; track k) {
+                    @if (d.counts[k]) {
+                      <span class="badge" [class]="labels[k].badge" [title]="labels[k].plural">
+                        <app-icon [name]="labels[k].icon" [size]="12" /> {{ d.counts[k] }}
+                      </span>
+                    }
+                  }
+                </span>
+              } @else {
+                <span class="small muted">Vierge</span>
+              }
+            </td>
+            <td data-label="Dernière entrée" class="mono small">{{ d.lastEntryAt ? (d.lastEntryAt | date: 'dd/MM/yyyy') : '—' }}</td>
+            <td class="table__actions">
+              <a class="btn btn--sm" [routerLink]="[d.id]"><app-icon name="eye" [size]="14" /> Ouvrir</a>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="muted">Aucun dossier ne correspond à ces critères.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+<section class="card" aria-labelledby="mp-unregistered-title" style="margin-top: 24px">
+  <h2 id="mp-unregistered-title" class="card-title">Membre non inscrit sur le site</h2>
+  <p class="small muted">
+    Un membre du serveur Discord qui ne s'est jamais connecté n'apparaît pas ci-dessus. Pour lui ouvrir un dossier, cherche-le parmi les
+    membres Discord : une fiche minimale (pseudo, avatar et rôles Discord), masquée au public, est créée à l'ouverture du dossier.
+  </p>
+  <div class="field combo" style="max-width: 420px">
+    <label for="mp-discord-member">Membre Discord</label>
+    <div class="input-icon">
+      <app-icon name="search" [size]="16" />
+      <input
+        id="mp-discord-member"
+        class="input"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-controls="mp-discord-results"
+        [attr.aria-expanded]="discordResults().length > 0"
+        placeholder="Pseudo Discord (2 caractères minimum)…"
+        [(ngModel)]="discordQuery"
+        (ngModelChange)="onDiscordInput($event)"
+        autocomplete="off"
+        [disabled]="opening()"
+      />
+    </div>
+    @if (discordResults().length) {
+      <ul class="combo__list" id="mp-discord-results" role="listbox">
+        @for (m of discordResults(); track m.discordId) {
+          <li role="option" [attr.aria-selected]="false" (mousedown)="$event.preventDefault(); openUnregistered(m)">
+            <app-avatar [src]="m.avatarUrl" [name]="m.displayName" [size]="28" [alt]="false" />
+            <span>{{ m.displayName }}</span>
+            <span class="small muted">{{ m.rank?.name }}</span>
+          </li>
+        }
+      </ul>
+    } @else if (discordSearched() && discordQuery.trim().length >= 2) {
+      <p class="field__hint">Aucun membre Discord non inscrit ne correspond.</p>
+    }
+  </div>
+</section>

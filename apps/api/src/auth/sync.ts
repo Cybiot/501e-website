@@ -9,14 +9,16 @@ import { isVeteranRank } from '../lib/presenters.js';
 import { statusRoles } from '../lib/settings.js';
 
 /**
- * Statut calculé à partir des rôles Discord : État-major > 501e ou Vétéran > aucun.
+ * Statut calculé à partir des rôles Discord : Prison militaire > État-major > 501e ou Vétéran > aucun.
  * Les vétérans (anciens membres) n'ont pas le rôle « 501e » mais celui du grade « Vet. ».
+ * La prison l'emporte sur tout : un membre incarcéré qui aurait gardé un autre rôle n'a aucun accès membre.
  */
 export function computeStatus(
   roles: string[],
-  { adminRoleId, memberRoleId } = statusRoles(),
+  { adminRoleId, memberRoleId, prisonRoleId }: { adminRoleId: string; memberRoleId: string; prisonRoleId?: string } = statusRoles(),
   veteranRoleIds: string[] = [],
 ): UserStatus {
+  if (prisonRoleId && roles.includes(prisonRoleId)) return 'jailed';
   if (adminRoleId && roles.includes(adminRoleId)) return 'admin';
   if (memberRoleId && roles.includes(memberRoleId)) return 'member';
   if (veteranRoleIds.some((r) => roles.includes(r))) return 'member';

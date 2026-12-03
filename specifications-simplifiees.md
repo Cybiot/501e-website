@@ -36,6 +36,7 @@ Le site est une **vitrine + un annuaire des membres**, avec un **espace membre l
 | **V1 (MVP)** | Vitrine, annuaire des membres, **carte du monde des membres**, connexion Discord, Mon profil, attribution de médailles + annonce Discord, pages légales |
 | **V2** | Batailles (publiques + dossier confidentiel membres), suivi des formations |
 | **V3 (si besoin)** | Images personnalisées avec modération, notifications admin |
+| **Livré en plus** | Events et campagnes (à la place des batailles de la V2), pages de gestion des pôles (Orga event, Komité des médailles, Police militaire et dossiers militaires), statut Prison militaire, fiches des membres jamais connectés |
 
 > **Ne réaliser que la V1** tant que le commanditaire ne demande pas la suite, en gardant le code ouvert à l'ajout de modules.
 
@@ -69,7 +70,7 @@ Trois niveaux : **Visiteur < Membre < Admin** (chaque niveau hérite du précéd
 
 ```
 /                    Accueil (hero, chiffres clés, membres à l'honneur, FAQ courte)
-/communaute          Présentation, valeurs, règlement résumé, histoire du 501st
+/communaute          Présentation, valeurs, organigramme du régiment, règlement résumé, histoire du 501st
 /membres             Annuaire
 /membres/:id         Fiche membre
 /carte               [Membre] Carte du monde des membres
@@ -78,6 +79,8 @@ Trois niveaux : **Visiteur < Membre < Admin** (chaque niveau hérite du précéd
 /admin/medailles     [Admin] Attribution + annonce
 /mentions-legales, /confidentialite
 ```
+
+Ajoutées depuis : `/evenements` (events et campagnes, public) et `/gestion/<pôle>` ([Membre du pôle ou état-major] : `orga-event`, `komite-des-medailles`, `police-militaire`).
 
 Navigation : Accueil · La communauté · Membres · Rejoindre · [Se connecter] ; membre : + Carte · Mon profil ; admin : + Administration.
 

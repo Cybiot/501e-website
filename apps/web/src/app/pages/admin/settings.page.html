@@ -44,6 +44,8 @@
       <dd>Rôle « État-major » <span class="mono small muted">{{ d.statusRoles.adminRoleId ? roleName(d.statusRoles.adminRoleId) : 'non configuré (DISCORD_ADMIN_ROLE_ID)' }}</span></dd>
       <dt>Statut Membre</dt>
       <dd>Rôle « 501e » <span class="mono small muted">{{ d.statusRoles.memberRoleId ? roleName(d.statusRoles.memberRoleId) : 'non configuré (DISCORD_MEMBER_ROLE_ID)' }}</span></dd>
+      <dt>Prison militaire</dt>
+      <dd>Rôle « Prison militaire » <span class="mono small muted">{{ d.statusRoles.prisonRoleId ? roleName(d.statusRoles.prisonRoleId) : 'non configuré (DISCORD_PRISON_ROLE_ID)' }}</span> — fiche toujours affichée, accès d'un visiteur</dd>
     </dl>
     <p class="small muted">Ces rôles sont fixés par la configuration du serveur et ne sont pas modifiables ici.</p>
     <div class="admin-grid">
@@ -233,6 +235,45 @@
         </tbody>
       </table>
     </div>
+  </section>
+
+  <section class="card" style="margin-top: var(--space-5)" aria-labelledby="leaders-title">
+    <h2 id="leaders-title" class="card-title">Chefs de pôle</h2>
+    <p class="small muted">
+      Sur la fiche et la carte du membre choisi, le pôle s'affiche « Responsable - &lt;pôle&gt; », même s'il n'a pas le rôle Discord du pôle.
+      Le responsable n'a pas besoin d'être à l'État-major ; s'il y figure (rôle des chefs de pôle), son pôle est aussi indiqué sur la page de l'État-major.
+    </p>
+    @let poleList = poles(d);
+    @if (poleList.length) {
+      <div class="table-wrap">
+        <table class="table table--stack">
+          <thead><tr><th>Pôle</th><th>Chef</th><th></th></tr></thead>
+          <tbody>
+            @for (r of poleList; track r.id) {
+              <tr>
+                <td data-label="Pôle">{{ r.name }}</td>
+                <td class="table__wide" data-label="Chef">
+                  <select class="select" [(ngModel)]="r.leaderId" [attr.aria-label]="'Chef du pôle ' + r.name">
+                    <option [ngValue]="null">— Aucun —</option>
+                    @for (m of d.members; track m.id) {
+                      <option [ngValue]="m.id">{{ m.displayName }}</option>
+                    }
+                    @if (r.leader && !d.members.some(x => x.id === r.leader!.id)) {
+                      <option [ngValue]="r.leader.id">{{ r.leader.displayName }} (plus membre)</option>
+                    }
+                  </select>
+                </td>
+                <td class="table__actions">
+                  <button type="button" class="btn btn--icon" (click)="saveLeader(r)" [attr.aria-label]="'Enregistrer le chef du pôle ' + r.name" [title]="'Enregistrer le chef du pôle ' + r.name"><app-icon name="check" [size]="18" /></button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="small muted">Aucun pôle : crée d'abord une responsabilité de catégorie « Pôle » ci-dessus.</p>
+    }
   </section>
 
   <section class="card" style="margin-top: var(--space-5)" aria-labelledby="companies-title">

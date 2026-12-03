@@ -22,10 +22,12 @@ Cette première version couvre le **périmètre V1** des spécifications (`speci
 
 | Espace | Fonctionnalités |
 | --- | --- |
-| **Public** | Accueil (hero, chiffres clés animés, membres à l'honneur, « Comment ça marche », valeurs, FAQ) · La communauté · Le 501st PIR (frise interactive) · Rejoindre · Liste des membres filtrable (cartes « dog tag ») · Fiche membre · Pages légales · Sitemap, robots.txt, Open Graph |
+| **Public** | Accueil (hero, chiffres clés animés, membres à l'honneur, « Comment ça marche », valeurs, FAQ) · La communauté (dont l'organigramme du régiment : État-major, compagnies, platoons, Camp Toccoa, membres anonymisés selon leur consentement) · Le 501st PIR (frise interactive) · Rejoindre · Liste des membres filtrable (cartes « dog tag ») · Fiche membre · Pages légales · Sitemap, robots.txt, Open Graph |
 | **Membre** | Connexion Discord · Consentement RGPD granulaire et versionné · Mon profil (phrase, image recadrée 3:4 soumise à validation, avec aperçus en direct de la fiche, de la carte membre et de l'épingle, visibilité, consentements, export JSON, suppression du compte) · Carte des membres (clustering, recherche, filtres, liste par pays, 2 villes max) |
-| **Admin** | Tableau de bord · Attribution de médailles (idempotence, confirmation des doublons) · Promotion ou rétrogradation d'un membre (sauts de grade possibles, rôle de grade changé sur Discord) · Liste « À annoncer » (médailles et promotions détectées sur Discord) et annonce Discord avec aperçu et découpage automatique · Catalogue des médailles · Modération des images (raccourcis clavier) · Notifications et journal d'audit (filtres, export CSV) · Paramètres (rôles, salon, invitation, grades, responsabilités, texte de consentement, test de l'intégration) |
-| **Bot** | Trois usages seulement : **lire** les membres et leurs rôles (événements `guildMemberUpdate`, `guildMemberAdd`, `guildMemberRemove` relayés à l'API, plus resynchronisation périodique), **changer le rôle de grade** d'un membre promu ou rétrogradé depuis l'admin, et **poster** les annonces de médailles et de promotions dans le salon d'annonce configuré. Il ne touche à aucun autre rôle et n'écrit nulle part ailleurs |
+| **Events** | Page publique `/evenements` : campagnes, events à venir et passés · Fiche d'un event (date, description, image, vidéos du point de vue de l'admin et documents, tableau des scores final, participants de la 501e, place dans la campagne) · Fiche d'une campagne (statut en cours ou terminée, events dans l'ordre chronologique, carte des opérations, carte confidentielle réservée aux membres, comptes rendus, stratégie en cours, journal de campagne) |
+| **Gestion des pôles** | Pages `/gestion/<pôle>` réservées aux membres du pôle et à l'état-major · **Orga event** (`/gestion/orga-event`) : création, modification et suppression des events et des campagnes, choix des participants, éditions du journal de campagne, bibliothèque d'images partagée · **Komité des médailles** : attribution, catalogue et grades · **Police militaire** (`/gestion/police-militaire`) : documents d'organisation du pôle et dossiers militaires (affaires, fil d'échanges, captures d'écran, import de fils Discord) |
+| **Admin** | Tableau de bord · Attribution de médailles (idempotence, confirmation des doublons) · Promotion ou rétrogradation d'un membre (sauts de grade possibles, rôle de grade changé sur Discord) · Médailles, grades et dossiers aussi possibles pour un membre du serveur jamais connecté au site · Liste « À annoncer » (médailles et promotions détectées sur Discord) et annonce Discord avec aperçu, découpage automatique et notification `@here` optionnelle · Catalogue des médailles · Modération des images (raccourcis clavier) · Notifications et journal d'audit (filtres, export CSV) · Paramètres (rôles, salon, invitation, `@here`, grades, responsabilités, chef de chaque pôle, texte de consentement, test de l'intégration) |
+| **Bot** | Trois usages seulement : **lire** les membres et leurs rôles (événements `guildMemberUpdate`, `guildMemberAdd`, `guildMemberRemove` relayés à l'API, plus resynchronisation périodique), ainsi que les fils des salons de la Police militaire à importer dans un dossier, **changer le rôle de grade** d'un membre promu ou rétrogradé depuis l'admin, et **poster** les annonces de médailles et de promotions dans le salon d'annonce configuré. Il ne touche à aucun autre rôle et n'écrit nulle part ailleurs |
 
 ## Architecture
 
@@ -93,6 +95,7 @@ Toutes les variables sont documentées dans [.env.example](.env.example). Les pl
 | `DISCORD_MODE` | `mock` (démo) ou `live` |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID` | Application et bot Discord |
 | `DISCORD_MEMBER_ROLE_ID`, `DISCORD_ADMIN_ROLE_ID` | ID des rôles « 501e » (statut Membre) et « État-major » (statut Admin). Non modifiables depuis l'admin |
+| `DISCORD_PRISON_ROLE_ID` | ID du rôle « Prison militaire » : le membre reste affiché sur le site comme les autres, mais n'a plus que les accès d'un visiteur (prioritaire sur les autres rôles) |
 | `DISCORD_ANNOUNCE_CHANNEL_ID`, `DISCORD_INVITE_URL` | Valeurs par défaut, modifiables ensuite dans Admin > Paramètres |
 | `GEOCODER` | Recherche de villes : `demo` (liste intégrée), `db` (GeoNames dans la base, recommandé) ou `photon` |
 | `GEOCODER_COUNTRIES`, `GEOCODER_WORLD_CITIES` | `GEOCODER=db` : pays importés en entier (francophones par défaut) et grandes villes du reste du monde |
@@ -105,11 +108,12 @@ Aucun identifiant Discord n'est codé en dur : tout passe par l'environnement ou
 
 1. Sur https://discord.com/developers/applications, crée une application.
 2. **OAuth2** : ajoute la redirection `https://<ton-domaine>/api/auth/discord/callback` (en local : `http://localhost:4200/api/auth/discord/callback`). Copie le *Client ID* et le *Client Secret*.
-3. **Bot** : crée le bot, copie son jeton, et active l'intent privilégié **Server Members Intent**.
+3. **Bot** : crée le bot, copie son jeton, et active les intents privilégiés **Server Members Intent** et **Message Content Intent** (ce dernier sert uniquement à l'import de fils Discord dans les dossiers militaires : sans lui, le texte des messages importés arrive vide).
 4. Invite le bot sur le serveur avec la seule permission **Gérer les rôles** :
    `https://discord.com/oauth2/authorize?client_id=<CLIENT_ID>&scope=bot&permissions=268435456`
    La lecture des membres et des rôles ne demande que l'intent ci-dessus. « Gérer les rôles » sert aux promotions : dans *Paramètres du serveur > Rôles*, place le rôle du bot **au-dessus de tous les rôles de grade** (Discord interdit à un bot de gérer un rôle placé au-dessus du sien).
 5. Dans les paramètres du **salon d'annonce uniquement**, ajoute le rôle du bot avec *Voir le salon*, *Envoyer des messages* et *Intégrer des liens*. Ne lui donne aucune autre permission de gestion (membres, pseudos, messages, salons) : « Vérifier l'intégration » signale toute permission superflue et vérifie la position du rôle du bot.
+   Pour l'**import dans les dossiers militaires**, ajoute aussi le rôle du bot, **sur la catégorie ou les salons de la Police militaire uniquement**, avec *Voir le salon* et *Voir les anciens messages*. Le bot ne peut importer que ce qu'il voit : ces permissions délimitent ce que la PM peut verser dans un dossier.
 6. Active le mode développeur de Discord pour copier les identifiants du serveur, des rôles et du salon d'annonce.
 7. Renseigne `.env` avec `DISCORD_MODE=live`, puis lance l'API, le front et le bot (`npm run dev:bot`).
 8. Dans **Admin > Paramètres**, clique sur « Vérifier l'intégration » et associe grades et responsabilités à leurs rôles.
@@ -170,12 +174,14 @@ docker compose exec -T db pg_dump -U 501e 501e | gzip | gpg --symmetric --cipher
 - Sessions en base avec jeton haché, cookie `HttpOnly`, `SameSite=Lax` et `Secure` en HTTPS, durée glissante de 7 jours.
 - Protection CSRF par double cookie, compatible Angular.
 - En-têtes de sécurité (Helmet), CSP stricte en production.
-- Limitation de débit globale et par route sensible : connexion, envoi d'image, géocodage, bouton Rejoindre.
+- Limitation de débit globale et par route sensible : connexion, envoi d'image, géocodage, bouton Rejoindre. La bibliothèque d'images des events est limitée par membre à 15 envois et 50 images par heure. Le quota est vérifié avant la lecture des fichiers en mémoire.
 - Entrées validées par Zod. Accès à la base uniquement via Prisma.
-- Images vérifiées sur leur type réel, réencodées (WebP pour les portraits, PNG pour les médailles, SVG rastérisé), sans métadonnées EXIF, avec un nom aléatoire.
+- Images vérifiées sur leur type réel, réencodées (WebP pour les portraits et les events, PNG pour les médailles, SVG rastérisé), sans métadonnées EXIF, avec un nom aléatoire. Les images de plus de 40 mégapixels (bombes de décompression) sont refusées d'après leur en-tête, avant tout décodage. Les envois mal formés (trop de fichiers, champ inattendu) reçoivent une erreur 400.
 - IP jamais stockées en clair : empreinte HMAC salée dans le journal.
 - Aucune donnée confidentielle servie aux non-membres. La carte et le profil ne sont jamais rendus côté serveur.
-- Purges automatiques : journal au-delà de 12 mois, images refusées au-delà de 30 jours, anciens membres au-delà de 30 jours, comptes inactifs au-delà de 24 mois avec avertissement admin un mois avant.
+- Dossiers militaires réservés à la Police militaire et à l'état-major. Leurs captures d'écran sont dans un stockage privé (`mp/`), servi après contrôle d'accès. Captures limitées à 10 par message et 8 Mo chacune. Import Discord : 20 imports par heure, 500 messages et 60 images (10 Mo max. chacune) par import.
+- Échec d'une action Discord (rôle, annonce, import) : erreur 502 lisible, entrée `discord.error` dans le journal et notification aux admins.
+- Purges automatiques : journal au-delà de 12 mois, images refusées au-delà de 30 jours, anciens membres au-delà de 30 jours, comptes inactifs au-delà de 24 mois avec avertissement admin un mois avant, dossiers militaires des comptes supprimés au-delà de 5 ans (`MILITARY_RECORD_RETENTION_YEARS`).
 - Registre des traitements : [docs/rgpd-registre.md](docs/rgpd-registre.md).
 
 ### Procédure en cas de violation de données
@@ -197,9 +203,30 @@ docker compose exec -T db pg_dump -U 501e 501e | gzip | gpg --symmetric --cipher
 
 ## Hypothèses retenues et limites connues
 
+- **Events et campagnes** (pôle Orga event) :
+  - Un event a lieu à une date et une heure données. Plusieurs events peuvent tomber le même jour.
+  - Un event peut recevoir une **conclusion** : victoire majeure (vert clair), victoire mineure (vert foncé), égalité (gris), défaite mineure (rouge foncé) ou défaite majeure (rouge clair). Sur les cartes, elle s'affiche en bandeau de couleur : opaque en bas de l'image, il s'estompe jusqu'un peu avant le milieu. Les couleurs sont définies dans `EVENT_OUTCOMES` (`apps/web/src/app/core/models.ts`).
+  - Un event est *standalone* ou appartient à **une seule** campagne, où il a une position (1, 2, 3…). Cette position suit l'ordre chronologique : date de l'event, puis date de création pour départager deux events à la même date. Elle ne se règle pas à la main. Supprimer une campagne garde ses events, qui deviennent standalone.
+  - Une campagne n'a pas de dates : son statut est **en cours** ou **terminée**.
+  - Un event peut avoir **plusieurs vidéos** (point de vue de l'admin) et **plusieurs documents**, chacun avec un titre facultatif. Ces liens, comme les comptes rendus et la stratégie de campagne, sont externes (http/https) : en dehors des images, le site ne stocke aucun fichier.
+  - Une campagne peut avoir une **carte des opérations confidentielle**, en plus de la carte publique. Son adresse n'est transmise qu'aux membres. Le visiteur voit seulement qu'elle existe.
+  - Le **journal de campagne** est une suite d'éditions : une image (10 Mo max., réencodée en WebP, 2400 px max., stockage dédié hors bibliothèque), un titre, une description et une date de parution. Les éditions s'affichent de la plus récente à la plus ancienne. La page Events met en avant la dernière. Supprimer une campagne supprime son journal, fichiers compris. Le journal est public.
+  - Les **images** (visuel, tableau des scores, carte des opérations) se choisissent dans une **bibliothèque d'images** commune aux events et aux campagnes. Chaque image envoyée y est enregistrée : jusqu'à 10 images par envoi, 5 Mo max. chacune, réencodées en WebP (2400 px max.). Une même image peut servir plusieurs fois. Retirer une image d'un event ou d'une campagne, ou les supprimer, la laisse dans la bibliothèque. Une image n'en est supprimée que si plus rien ne l'utilise. Les images sont publiques.
+  - **Visibilité** : tout est public, sauf la carte confidentielle et les documents cochés « réservé aux membres » (cochés par défaut). Ces documents ne sont servis qu'aux membres. Le visiteur voit seulement qu'un document réservé existe.
+  - Les **participants** sont des membres de la 501e. Un visiteur ne voit que ceux dont le profil est public. Les participations figurent dans l'export RGPD du membre.
+
+- **Police militaire** :
+  - Un dossier militaire regroupe les **affaires** d'un membre : note, avertissement ou sanction (les félicitations n'en font plus partie), en cours ou close. Une affaire a un titre, un exposé, une date des faits et un lien facultatif vers une pièce.
+  - Chaque affaire a un **fil d'échanges** : messages écrits sur le site, avec captures d'écran, ou **importés d'un fil Discord** à partir du lien d'un message. Les captures importées sont téléchargées et stockées sur le site, car les liens Discord expirent. Le bot n'importe que ce qu'il voit (voir « Créer l'application et le bot Discord »).
+  - Un dossier est **conservé après la suppression du compte** : il reste rattaché à l'identifiant Discord, au pseudo et aux dates d'arrivée et de départ. Il est effacé **5 ans après la suppression du compte** (fiche d'archive, affaires, fil et captures), sauf si la personne est revenue entre-temps : sa fiche redevient alors un compte actif. L'export RGPD n'en donne qu'un résumé : nombre d'affaires en cours, et nature, titre et date des affaires closes.
+  - Les documents d'organisation du pôle sont des liens externes, classés par catégorie et ordonnés à la main.
+- **Prison militaire** : un membre qui a le rôle `DISCORD_PRISON_ROLE_ID` prend le statut `jailed`, prioritaire sur les autres rôles. Il reste **affiché** comme un membre (annuaire, organigramme, carte, participants), mais n'a plus que les **accès d'un visiteur** : ni espace membre, ni gestion, ni données réservées. Voir `apps/api/src/lib/member-status.ts`.
+- **Membres jamais connectés** : l'état-major, le Komité des médailles et la Police militaire peuvent attribuer une médaille, changer le grade ou ouvrir le dossier d'un membre du serveur Discord qui n'a jamais utilisé le site. La liste des membres du serveur est lue sur Discord et gardée en cache une minute. Une fiche `unclaimed` est créée au moment de l'action, avec le strict minimum (identifiant, pseudo, avatar, rôles, date d'arrivée). Elle est masquée au public et ne vaut aucun consentement. À la première connexion, elle est rattachée au compte (même identifiant Discord), sans fusion.
+- **Chef de pôle** : se désigne dans Admin > Paramètres > Responsabilités, parmi les membres (statut Membre ou Admin). Seul un pôle peut avoir un chef, pas une hiérarchie. Dans l'organigramme, le badge du chef devient « Responsable - <pôle> ».
+
 - **Profil public visible par défaut**, avec la case pré-cochée dans la modale de consentement (hypothèse §15.14). Les consentements image et carte sont en opt-in.
 - **Médailles cumulables par défaut**, paramétrables par médaille. Une nouvelle attribution d'une médaille déjà détenue demande une confirmation.
-- **Annonce Discord** : un récapitulatif groupé (promotions, puis médailles regroupées par médaille), avec mention des membres, découpé automatiquement selon les limites de Discord.
+- **Annonce Discord** : un récapitulatif groupé (promotions, puis médailles regroupées par médaille), avec mention des membres, découpé automatiquement selon les limites de Discord. Par défaut, l'annonce commence par `@here` pour notifier le salon. L'option se désactive dans Admin > Paramètres.
 - **Promotions** : seule une montée vers un grade plus élevé est annoncée. Plusieurs montées avant l'annonce n'en font qu'une (« Private → Corporal ») ; un retour au grade précédent l'annule. Le premier grade connu d'un membre (première connexion) n'est pas une promotion.
 - **Instance unique de l'API** : le verrou anti double-clic et le verrou d'annonce sont en mémoire. Pour plusieurs instances, il faudrait les passer en verrous PostgreSQL.
 - Les **textes d'interface** partagés sont externalisés dans `fr.ts`. Une partie des libellés des écrans d'administration et du profil reste dans les templates.

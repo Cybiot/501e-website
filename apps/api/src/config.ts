@@ -30,6 +30,11 @@ const EnvSchema = z.object({
   DISCORD_MEMBER_ROLE_ID: z.string().trim().default(''),
   /** ID du rôle Discord « État-major » : seul rôle donnant le statut Admin. */
   DISCORD_ADMIN_ROLE_ID: z.string().trim().default(''),
+  /**
+   * ID du rôle Discord « Prison militaire » (donné par la police militaire à la place du rôle « 501e ») :
+   * le membre reste affiché comme les autres mais n'a plus que les accès d'un visiteur.
+   */
+  DISCORD_PRISON_ROLE_ID: z.string().trim().default(''),
   DISCORD_ANNOUNCE_CHANNEL_ID: z.string().default(''),
   DISCORD_INVITE_URL: z.string().default(''),
   ROLE_SYNC_INTERVAL_MINUTES: z.coerce.number().int().min(0).default(15),
@@ -56,6 +61,8 @@ const EnvSchema = z.object({
   REJECTED_IMAGE_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   DEPARTED_MEMBER_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   INACTIVE_ACCOUNT_MONTHS: z.coerce.number().int().positive().default(24),
+  /** Dossier militaire d'un compte supprimé : effacé ce nombre d'années après la suppression du compte. */
+  MILITARY_RECORD_RETENTION_YEARS: z.coerce.number().int().positive().default(5),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });

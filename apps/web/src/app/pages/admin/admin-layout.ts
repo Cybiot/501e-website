@@ -98,6 +98,7 @@ export class AdminLayout {
   protected readonly links = [
     { path: '/admin', icon: 'dashboard', label: 'admin.dashboard' },
     { path: '/admin/medailles', icon: 'award', label: 'admin.awards' },
+    { path: '/admin/medailles/membres', icon: 'users', label: 'admin.memberAwards' },
     { path: '/admin/medailles/catalogue', icon: 'list', label: 'admin.catalog' },
     { path: '/admin/grades', icon: 'shield', label: 'admin.ranks' },
     { path: '/admin/moderation', icon: 'image', label: 'admin.moderation' },

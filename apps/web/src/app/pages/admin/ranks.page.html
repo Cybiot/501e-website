@@ -2,7 +2,7 @@
 
 <section class="card" aria-labelledby="rank-title">
   <h2 id="rank-title" class="card-title">Changer le grade d'un membre</h2>
-  <p class="small muted">Change le rôle de grade du membre sur Discord, en sautant des grades si besoin. Une promotion rejoint la liste « À annoncer » (<a routerLink="/admin/medailles">Attribution des médailles</a>), une rétrogradation n'est pas annoncée.</p>
+  <p class="small muted">Change le rôle de grade du membre sur Discord, en sautant des grades si besoin. Une promotion rejoint la liste « À annoncer » (<a [routerLink]="section.awards">Attribution des médailles</a>), une rétrogradation n'est pas annoncée.</p>
   <div class="field combo" style="max-width: 420px">
     <label for="rank-member">Membre</label>
     <div class="input-icon">
@@ -28,12 +28,18 @@
             <app-avatar [src]="m.avatarUrl" [name]="m.displayName" [size]="28" [alt]="false" />
             <span>{{ m.displayName }}</span>
             <span class="small muted">{{ m.rank?.name }}</span>
+            @if (m.unregistered) {
+              <span class="badge" title="Ne s'est jamais connecté au site">Non inscrit</span>
+            }
           </li>
         }
       </ul>
     }
     @if (rankMember(); as m) {
       <p class="field__hint"><app-icon name="check" [size]="12" /> {{ m.displayName }} · grade actuel : {{ m.rank?.name ?? 'aucun' }}</p>
+      @if (m.unregistered) {
+        <p class="field__hint">Ne s'est jamais connecté au site : une fiche minimale (pseudo et rôles Discord), masquée au public, est créée pour suivre sa promotion.</p>
+      }
     }
   </div>
   @if (rankMember(); as m) {
@@ -46,7 +52,7 @@
         }
       </select>
       @if (!ranks().length) {
-        <span class="field__hint">Aucun grade n'est associé à un rôle Discord. <a routerLink="/admin/parametres">Paramètres</a></span>
+        <span class="field__hint">Aucun grade n'est associé à un rôle Discord. @if (section.settings; as settings) {<a [routerLink]="settings">Paramètres</a>}</span>
       }
     </div>
     <button type="button" class="btn btn--sm" [class.btn--primary]="rankDirection() !== 'demotion'" [class.btn--danger]="rankDirection() === 'demotion'" (click)="changeRank()" [disabled]="!rankDirection() || changingRank()">

@@ -1,0 +1,252 @@
+<div class="row row--between">
+  <h1 class="admin-title">Campagnes</h1>
+  <button type="button" class="btn btn--primary btn--sm" (click)="create()">
+    <app-icon name="plus" [size]="14" /> Nouvelle campagne
+  </button>
+</div>
+
+@if (campaigns() === null) {
+  <div class="grid" style="--min: 260px">
+    @for (i of [1, 2, 3]; track i) {
+      <div class="skeleton" style="height: 160px"></div>
+    }
+  </div>
+} @else {
+  <div class="grid" style="--min: 260px">
+    @for (c of campaigns(); track c.id) {
+      <article class="card medal-card">
+        <div class="row" style="flex-wrap: nowrap">
+          @if (c.imageUrl) {
+            <img class="thumb" [src]="c.imageUrl" alt="" width="80" height="45" />
+          }
+          <div style="min-width: 0">
+            <h2 class="card-title" style="margin: 0">{{ c.name }}</h2>
+            <p class="small muted" style="margin: var(--space-1) 0 0">
+              <span class="badge" [class.badge--success]="c.status === 'ongoing'">{{
+                statusLabels[c.status]
+              }}</span>
+              · {{ c.eventsCount }} event{{ c.eventsCount > 1 ? 's' : '' }}
+              · {{ c.journalCount }} journa{{ c.journalCount > 1 ? 'ux' : 'l' }}
+            </p>
+          </div>
+        </div>
+        @if (c.description) {
+          <p class="small muted">
+            {{ c.description.length > 160 ? c.description.slice(0, 160) + '…' : c.description }}
+          </p>
+        }
+        <div class="row" style="margin-top: auto; padding-top: var(--space-3)">
+          <button type="button" class="btn btn--sm" (click)="edit(c)">
+            <app-icon name="pencil" [size]="14" /> Modifier
+          </button>
+          <button type="button" class="btn btn--sm" (click)="journalOf.set(c)">
+            <app-icon name="newspaper" [size]="14" /> Journal
+          </button>
+          <a class="btn btn--ghost btn--sm" [routerLink]="['/evenements/campagnes', c.id]"
+            ><app-icon name="eye" [size]="14" /> Voir</a
+          >
+          <button
+            type="button"
+            class="btn btn--danger btn--sm"
+            (click)="remove(c)"
+            aria-label="Supprimer"
+          >
+            <app-icon name="trash" [size]="14" />
+          </button>
+        </div>
+      </article>
+    } @empty {
+      <div class="empty">
+        <app-icon name="flag" [size]="32" />
+        <p>Aucune campagne. Crée la première !</p>
+      </div>
+    }
+  </div>
+}
+
+@if (editing(); as f) {
+  <div class="modal-backdrop" (click)="editing.set(null)">
+    <div
+      class="modal modal--wide"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="campaign-form-title"
+      (click)="$event.stopPropagation()"
+    >
+      <h2 id="campaign-form-title">{{ f.id ? 'Modifier la campagne' : 'Nouvelle campagne' }}</h2>
+      <form class="orga-form" (submit)="$event.preventDefault(); save()">
+        <div class="field">
+          <label for="cp-name">Nom</label>
+          <input
+            id="cp-name"
+            class="input"
+            required
+            maxlength="120"
+            name="name"
+            [ngModel]="f.name"
+            (ngModelChange)="patch({ name: $event })"
+          />
+        </div>
+        <fieldset class="field">
+          <legend>Statut</legend>
+          @for (s of statuses; track s) {
+            <label class="check-inline">
+              <input
+                type="radio"
+                name="status"
+                [checked]="f.status === s"
+                (change)="patch({ status: s })"
+              />
+              {{ statusLabels[s] }}
+            </label>
+          }
+        </fieldset>
+        <div class="field">
+          <label for="cp-desc">Description (facultatif)</label>
+          <textarea
+            id="cp-desc"
+            class="textarea"
+            rows="4"
+            maxlength="4000"
+            name="description"
+            [ngModel]="f.description"
+            (ngModelChange)="patch({ description: $event })"
+          ></textarea>
+        </div>
+
+        <div class="orga-images" style="margin-bottom: var(--space-4)">
+          <app-image-field
+            label="Image de la campagne"
+            [value]="f.image"
+            (valueChange)="patch({ image: $event })"
+          />
+          <app-image-field
+            label="Carte des opérations publique"
+            icon="map"
+            [value]="f.map"
+            (valueChange)="patch({ map: $event })"
+          />
+          <app-image-field
+            label="Carte des opérations confidentielle"
+            icon="lock"
+            [value]="f.confidentialMap"
+            (valueChange)="patch({ confidentialMap: $event })"
+          />
+        </div>
+        <p class="small muted" style="margin-top: calc(-1 * var(--space-2)); margin-bottom: var(--space-4)">
+          La carte publique est visible de tous ; la carte confidentielle n’est visible que des membres de la 501e.
+        </p>
+
+        <fieldset class="orga-fieldset">
+          <legend>Documents (liens)</legend>
+          @for (d of f.documents; track d.key) {
+            <div class="doc-row">
+              <select
+                class="select"
+                [name]="'doc-kind-' + d.key"
+                [ngModel]="d.kind"
+                (ngModelChange)="patchDocument(d.key, { kind: $event })"
+                aria-label="Type de document"
+              >
+                <option value="report">{{ kindLabels.report }}</option>
+                <option value="strategy">{{ kindLabels.strategy }}</option>
+              </select>
+              <input
+                class="input"
+                maxlength="120"
+                placeholder="Titre"
+                [name]="'doc-title-' + d.key"
+                [ngModel]="d.title"
+                (ngModelChange)="patchDocument(d.key, { title: $event })"
+                aria-label="Titre du document"
+              />
+              <input
+                class="input"
+                type="url"
+                maxlength="500"
+                placeholder="https://…"
+                [name]="'doc-url-' + d.key"
+                [ngModel]="d.url"
+                (ngModelChange)="patchDocument(d.key, { url: $event })"
+                aria-label="Lien du document"
+              />
+              <label class="check-inline" title="Réservé aux membres de la 501e">
+                <input
+                  type="checkbox"
+                  [checked]="d.membersOnly"
+                  (change)="patchDocument(d.key, { membersOnly: $any($event.target).checked })"
+                />
+                <app-icon name="lock" [size]="14" /> Confidentiel
+              </label>
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                (click)="removeDocument(d.key)"
+                aria-label="Retirer le document"
+              >
+                <app-icon name="trash" [size]="14" />
+              </button>
+            </div>
+          } @empty {
+            <p class="small muted" style="margin-top: 0">Aucun document.</p>
+          }
+          <div class="row" style="gap: var(--space-2)">
+            <button type="button" class="btn btn--sm" (click)="addDocument('report')">
+              <app-icon name="plus" [size]="14" /> Compte rendu
+            </button>
+            <button type="button" class="btn btn--sm" (click)="addDocument('strategy')">
+              <app-icon name="plus" [size]="14" /> Document de stratégie
+            </button>
+          </div>
+          <p class="field__hint">
+            « Confidentiel » coché : le document n’est visible que des membres de la 501e.
+          </p>
+        </fieldset>
+
+        @if (f.id) {
+          <fieldset class="orga-fieldset">
+            <legend>Events de la campagne ({{ f.events.length }})</legend>
+            @if (f.events.length) {
+              <ol class="order-list">
+                @for (e of f.events; track e.id) {
+                  <li>
+                    <span class="order-list__pos">{{ e.campaign?.position }}</span>
+                    <span class="order-list__name">
+                      <strong>{{ e.name }}</strong
+                      ><br />
+                      <span class="small muted mono">{{
+                        e.startsAt | date: 'dd/MM/yyyy HH:mm'
+                      }}</span>
+                    </span>
+                  </li>
+                }
+              </ol>
+              <p class="field__hint">
+                L’ordre suit la date des events ; à date égale, l’event créé en premier passe
+                devant. Change la date d’un event depuis l’onglet Events pour le déplacer.
+              </p>
+            } @else {
+              <p class="small muted" style="margin: 0">
+                Aucun event : rattache des events à cette campagne depuis l’onglet Events.
+              </p>
+            }
+          </fieldset>
+        }
+
+        <div class="modal__actions">
+          <button type="button" class="btn btn--ghost" (click)="editing.set(null)">Annuler</button>
+          <button type="submit" class="btn btn--primary" [disabled]="saving() || !f.name.trim()">
+            @if (saving()) {
+              <app-icon name="loader" class="spin" [size]="14" />
+            }
+            {{ f.id ? 'Enregistrer' : 'Créer la campagne' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}
+
+@if (journalOf(); as c) {
+  <app-orga-journal [campaign]="c" (closed)="closeJournal($event)" />
+}

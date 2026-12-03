@@ -62,6 +62,61 @@
   <p class="founding__text">{{ c.founding.text }}</p>
 </section>
 
+@if (campaign(); as cp) {
+  @let p = cp.progress;
+  <section class="section section--alt" aria-labelledby="campaign-title">
+    <div class="container">
+      <div class="row row--between section-head-row">
+        <div class="section-head" appReveal>
+          <p class="eyebrow">Sur le front en ce moment</p>
+          <h2 id="campaign-title">Campagne en cours</h2>
+          <p>Avec d'autres communautés, la 501e enchaîne des opérations liées pendant plusieurs semaines. Chaque partie fait bouger le front.</p>
+        </div>
+        <a routerLink="/evenements" class="btn btn--ghost">Tous les events <app-icon name="arrow-right" [size]="16" /></a>
+      </div>
+      <article class="campaign-spot card" appReveal>
+        <a class="campaign-spot__media" [routerLink]="['/evenements/campagnes', cp.detail.id]" tabindex="-1" aria-hidden="true">
+          @if (cp.detail.imageUrl) {
+            <img [src]="cp.detail.imageUrl" alt="" loading="lazy" />
+          } @else {
+            <app-icon name="flag" [size]="56" />
+          }
+        </a>
+        <div class="campaign-spot__body">
+          <span class="campaign-spot__meta mono">
+            <span class="badge badge--success">En cours</span>
+            Opération {{ p.played }} sur {{ p.total }}
+          </span>
+          <h3 class="campaign-spot__name">
+            <a [routerLink]="['/evenements/campagnes', cp.detail.id]">{{ cp.detail.name }}</a>
+          </h3>
+          @if (cp.detail.description) {
+            <p class="campaign-spot__desc">{{ cp.detail.description }}</p>
+          }
+          @if (p.next; as n) {
+            <a class="campaign-spot__next" [routerLink]="['/evenements', n.id]">
+              <app-icon name="calendar" [size]="18" />
+              <span>
+                <strong>Prochaine opération {{ daysUntil(n.startsAt) }}</strong>
+                <span class="small muted">{{ n.name }} · {{ n.startsAt | date: 'EEEE d MMMM · HH:mm' }}</span>
+              </span>
+            </a>
+          }
+          <app-campaign-record [progress]="p" />
+          <div class="row">
+            <a class="btn btn--primary" [routerLink]="['/evenements/campagnes', cp.detail.id]"
+              >Suivre la campagne <app-icon name="arrow-right" [size]="16"
+            /></a>
+            <a class="btn" href="/api/join" target="_blank" rel="nofollow noopener noreferrer">
+              <app-icon name="message" [size]="16" /> {{ 'cta.join' | t }}
+            </a>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+}
+
 <section class="section" aria-labelledby="honor-title">
   <div class="container">
     <div class="row row--between section-head-row">

@@ -24,6 +24,24 @@ import { InsigniaComponent } from '../shared/insignia.component';
   template: `
     <header class="header" [class.header--scrolled]="scrolled()">
       <div class="container header__inner">
+        @if (drawerVisible()) {
+          <button
+            class="btn btn--ghost btn--icon poles-toggle"
+            type="button"
+            [attr.aria-expanded]="polesOpen()"
+            aria-controls="poles-drawer"
+            [attr.aria-label]="drawerTitle()"
+            [attr.title]="drawerTitle()"
+            (click)="polesOpen.set(!polesOpen())"
+          >
+            @if (polesOpen()) {
+              <app-icon name="x" [size]="22" />
+            } @else {
+              <app-icon class="poles-toggle__desktop" name="menu" [size]="22" />
+              <app-icon class="poles-toggle__mobile" [name]="poles().length ? 'wrench' : 'graduation'" [size]="20" />
+            }
+          </button>
+        }
         <a routerLink="/" class="brand" aria-label="501e — accueil">
           <app-insignia [size]="34" label="" />
           <span class="brand__text">
@@ -44,8 +62,8 @@ import { InsigniaComponent } from '../shared/insignia.component';
                 <a
                   [routerLink]="item.path"
                   routerLinkActive="active"
-                  [routerLinkActiveOptions]="{ exact: item.path === '/' }"
                   ariaCurrentWhenActive="page"
+                  [class.active]="item.also && url().startsWith(item.also)"
                   >{{ item.label | t }}</a
                 >
               </li>
@@ -151,6 +169,36 @@ import { InsigniaComponent } from '../shared/insignia.component';
         </div>
       </div>
     </header>
+    @if (polesOpen() && drawerVisible()) {
+      <div class="poles-backdrop" (click)="polesOpen.set(false)"></div>
+      <nav class="poles-drawer" id="poles-drawer" [attr.aria-label]="drawerTitle()">
+        @if (auth.isRecruit()) {
+          <p class="poles-drawer__title">Mon parcours</p>
+          <ul>
+            <li>
+              <a routerLink="/ma-progression" routerLinkActive="active" ariaCurrentWhenActive="page"
+                ><app-icon name="graduation" [size]="18" /> Ma progression</a
+              >
+            </li>
+          </ul>
+        }
+        @if (poles().length) {
+          <p class="poles-drawer__title">Gestion des pôles</p>
+          <ul>
+            @for (pole of poles(); track pole.slug) {
+              <li>
+                <a
+                  [routerLink]="['/gestion', pole.slug]"
+                  routerLinkActive="active"
+                  ariaCurrentWhenActive="page"
+                  ><app-icon [name]="pole.icon" [size]="18" /> {{ pole.label }}</a
+                >
+              </li>
+            }
+          </ul>
+        }
+      </nav>
+    }
   `,
   styles: `
     .header {
@@ -303,6 +351,80 @@ import { InsigniaComponent } from '../shared/insignia.component';
     .user-menu__panel button:hover {
       background: var(--surface-2);
     }
+    .poles-toggle {
+      margin-right: calc(var(--space-2) * -1);
+    }
+    .poles-toggle__mobile {
+      display: none !important;
+    }
+    @media (max-width: 960px) {
+      .poles-toggle__desktop {
+        display: none !important;
+      }
+      .poles-toggle__mobile {
+        display: inline-flex !important;
+      }
+    }
+    .poles-backdrop {
+      position: fixed;
+      inset: var(--header-h) 0 0 0;
+      z-index: 98;
+      background: rgb(0 0 0 / 0.4);
+      animation: fade-in var(--dur-fast);
+    }
+    .poles-drawer {
+      position: fixed;
+      top: var(--header-h);
+      bottom: 0;
+      left: 0;
+      z-index: 99;
+      width: min(300px, 85vw);
+      overflow-y: auto;
+      background: var(--surface-1);
+      border-right: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-3);
+      padding: var(--space-4) var(--space-3);
+      animation: drawer-in var(--dur-fast) var(--ease);
+    }
+    @keyframes drawer-in {
+      from {
+        transform: translateX(-100%);
+      }
+    }
+    .poles-drawer__title {
+      margin: 0 0 var(--space-3);
+      padding-inline: var(--space-3);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .poles-drawer ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .poles-drawer ul + .poles-drawer__title {
+      margin-top: var(--space-5);
+    }
+    .poles-drawer a {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      padding: var(--space-3);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .poles-drawer a:hover {
+      background: var(--surface-2);
+    }
+    .poles-drawer a.active {
+      background: var(--surface-2);
+      box-shadow: inset 3px 0 0 var(--gold);
+    }
     @media (max-width: 960px) {
       .burger {
         display: inline-flex;
@@ -353,23 +475,32 @@ export class HeaderComponent {
   private readonly host = inject(ElementRef);
 
   protected readonly menuOpen = signal(false);
+  /** URL courante, pour garder « La communauté » actif sur les pages des compagnies. */
+  protected readonly url = signal(this.router.url);
+  protected readonly polesOpen = signal(false);
+  protected readonly poles = this.auth.managedPoles;
+  /** Menu latéral : pages de gestion des pôles et, pour un Pvt, « Ma progression ». */
+  protected readonly drawerVisible = computed(() => this.poles().length > 0 || this.auth.isRecruit());
+  protected readonly drawerTitle = computed(() => (this.poles().length ? 'Gestion des pôles' : 'Mon parcours'));
   protected readonly userOpen = signal(false);
   protected readonly scrolled = signal(false);
   protected readonly unread = inject(NotificationsService).unread;
 
   protected readonly links = computed(() => [
-    { path: '/', label: 'nav.home' },
-    { path: '/communaute', label: 'nav.community' },
-    { path: '/compagnies', label: 'nav.companies' },
+    // Les compagnies et pôles sont accessibles depuis « La communauté » (bouton en haut de page).
+    { path: '/communaute', label: 'nav.community', also: '/compagnies' },
     { path: '/membres', label: 'nav.members' },
+    { path: '/evenements', label: 'nav.events' },
     ...(this.auth.isMember() ? [{ path: '/carte', label: 'nav.map' }] : []),
     { path: '/rejoindre', label: 'nav.join' },
   ]);
 
   constructor() {
-    this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => {
+    this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe((e) => {
+      this.url.set(e.urlAfterRedirects);
       this.menuOpen.set(false);
       this.userOpen.set(false);
+      this.polesOpen.set(false);
     });
   }
 
@@ -387,6 +518,7 @@ export class HeaderComponent {
   @HostListener('document:keydown.escape')
   onEscape() {
     this.menuOpen.set(false);
+    this.polesOpen.set(false);
     this.userOpen.set(false);
   }
 

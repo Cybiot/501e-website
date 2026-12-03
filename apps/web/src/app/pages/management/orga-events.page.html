@@ -1,0 +1,435 @@
+<div class="row row--between">
+  <h1 class="admin-title">Events</h1>
+  <button type="button" class="btn btn--primary btn--sm" (click)="create()">
+    <app-icon name="plus" [size]="14" /> Nouvel event
+  </button>
+</div>
+
+@if (events() === null) {
+  <div class="skeleton" style="height: 240px"></div>
+} @else if (!events()!.length) {
+  <div class="empty">
+    <app-icon name="calendar" [size]="32" />
+    <p>Aucun event. Crée le premier !</p>
+  </div>
+} @else {
+  <div class="orga-toolbar">
+    <div class="field" style="margin: 0">
+      <label for="ev-search">Rechercher un event</label>
+      <div class="input-icon">
+        <app-icon name="search" [size]="16" />
+        <input
+          id="ev-search"
+          class="input"
+          type="search"
+          placeholder="Nom de l’event ou de la campagne…"
+          autocomplete="off"
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+        />
+      </div>
+    </div>
+    <div class="field" style="margin: 0">
+      <label for="ev-campaign-filter">Campagne</label>
+      <select
+        id="ev-campaign-filter"
+        class="select"
+        [ngModel]="campaignFilter()"
+        (ngModelChange)="campaignFilter.set($event)"
+      >
+        <option value="">Toutes les campagnes</option>
+        <option [value]="STANDALONE">Hors campagne (standalone)</option>
+        @for (c of campaigns(); track c.id) {
+          <option [value]="c.id">{{ c.name }}</option>
+        }
+      </select>
+    </div>
+  </div>
+  <p class="small muted" aria-live="polite">
+    {{ filtered().length }} / {{ events()!.length }} event{{ events()!.length > 1 ? 's' : '' }}
+    @if (hasFilters()) {
+      ·
+      <button type="button" class="btn btn--ghost btn--sm" (click)="resetFilters()">
+        Réinitialiser les filtres
+      </button>
+    }
+  </p>
+
+  @if (!filtered().length) {
+    <div class="empty">
+      <app-icon name="search" [size]="32" />
+      <p>Aucun event ne correspond à ces filtres.</p>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table class="table table--stack">
+        <thead>
+          <tr>
+            @for (col of sortColumns; track col.key) {
+              <th scope="col" [attr.aria-sort]="ariaSort(col.key)">
+                <button
+                  type="button"
+                  class="th-sort"
+                  [class.th-sort--active]="sort().key === col.key"
+                  [class.th-sort--asc]="sort().key === col.key && sort().dir === 1"
+                  (click)="sortBy(col.key)"
+                >
+                  {{ col.label }}
+                  <app-icon class="th-sort__icon" name="chevron-down" [size]="14" />
+                </button>
+              </th>
+            }
+            <th scope="col"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (e of sorted(); track e.id) {
+            <tr>
+              <td data-label="Date" class="mono small">
+                {{ e.startsAt | date: 'dd/MM/yyyy HH:mm' }}
+              </td>
+              <td data-label="Event">
+                <div class="row" style="flex-wrap: nowrap; gap: var(--space-2)">
+                  @if (e.imageUrl) {
+                    <img class="thumb" [src]="e.imageUrl" alt="" width="48" height="27" />
+                  }
+                  <strong>{{ e.name }}</strong>
+                </div>
+                @if (outcomeOf(e.outcome); as o) {
+                  <span class="small muted outcome-tag"
+                    ><span
+                      class="outcome-dot"
+                      [style.background]="o.color"
+                      aria-hidden="true"
+                    ></span>
+                    {{ o.label }}</span
+                  >
+                }
+              </td>
+              <td data-label="Campagne">
+                @if (e.campaign; as c) {
+                  <span class="badge badge--gold"
+                    >{{ c.name }}{{ c.position ? ' · n°' + c.position : '' }}</span
+                  >
+                } @else {
+                  <span class="badge">Standalone</span>
+                }
+              </td>
+              <td data-label="Participants">{{ e.participantsCount }}</td>
+              <td class="table__actions">
+                <div class="row" style="gap: var(--space-1); justify-content: flex-end">
+                  <a
+                    class="btn btn--ghost btn--sm"
+                    [routerLink]="['/evenements', e.id]"
+                    aria-label="Voir la page publique"
+                    title="Voir la page publique"
+                    ><app-icon name="eye" [size]="14"
+                  /></a>
+                  <button type="button" class="btn btn--sm" (click)="edit(e)">
+                    <app-icon name="pencil" [size]="14" /> Modifier
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--danger btn--sm"
+                    (click)="remove(e)"
+                    aria-label="Supprimer"
+                  >
+                    <app-icon name="trash" [size]="14" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+}
+
+@if (editing(); as f) {
+  <div class="modal-backdrop" (click)="editing.set(null)">
+    <div
+      class="modal modal--wide"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="event-form-title"
+      (click)="$event.stopPropagation()"
+    >
+      <h2 id="event-form-title">{{ f.id ? 'Modifier l’event' : 'Nouvel event' }}</h2>
+      <form class="orga-form" (submit)="$event.preventDefault(); save()">
+        <div class="row" style="align-items: flex-start">
+          <div class="field" style="flex: 2; min-width: 220px">
+            <label for="ev-name">Nom</label>
+            <input
+              id="ev-name"
+              class="input"
+              required
+              maxlength="120"
+              name="name"
+              [ngModel]="f.name"
+              (ngModelChange)="patch({ name: $event })"
+            />
+          </div>
+          <div class="field" style="flex: 1; min-width: 200px">
+            <label for="ev-date">Date et heure</label>
+            <input
+              id="ev-date"
+              class="input"
+              type="datetime-local"
+              required
+              name="startsAt"
+              [ngModel]="f.startsAt"
+              (ngModelChange)="patch({ startsAt: $event })"
+            />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="ev-campaign">Campagne</label>
+          <select
+            id="ev-campaign"
+            class="select"
+            name="campaignId"
+            [ngModel]="f.campaignId"
+            (ngModelChange)="patch({ campaignId: $event })"
+          >
+            <option value="">— Standalone (hors campagne) —</option>
+            @for (c of campaigns(); track c.id) {
+              <option [value]="c.id">{{ c.name }}</option>
+            }
+          </select>
+          <span class="field__hint"
+            >Ajouté en fin de campagne ; l’ordre se règle depuis l’onglet Campagnes.</span
+          >
+        </div>
+
+        <fieldset class="field outcome-pick">
+          <legend class="label">Conclusion</legend>
+          <label class="outcome-pick__item">
+            <input
+              type="radio"
+              name="outcome"
+              [checked]="f.outcome === null"
+              (change)="patch({ outcome: null })"
+            />
+            <span>Pas encore de conclusion</span>
+          </label>
+          @for (o of outcomes; track o.id) {
+            <label class="outcome-pick__item">
+              <input
+                type="radio"
+                name="outcome"
+                [checked]="f.outcome === o.id"
+                (change)="patch({ outcome: o.id })"
+              />
+              <span class="outcome-dot" [style.background]="o.color" aria-hidden="true"></span>
+              <span>{{ o.label }}</span>
+            </label>
+          }
+        </fieldset>
+
+        <div class="field">
+          <label for="ev-desc">Description (facultatif)</label>
+          <textarea
+            id="ev-desc"
+            class="textarea"
+            rows="4"
+            maxlength="4000"
+            name="description"
+            [ngModel]="f.description"
+            (ngModelChange)="patch({ description: $event })"
+          ></textarea>
+        </div>
+
+        <div class="orga-images" style="margin-bottom: var(--space-4)">
+          <app-image-field
+            label="Image de l’event"
+            [value]="f.image"
+            (valueChange)="patch({ image: $event })"
+          />
+          <app-image-field
+            label="Tableau des scores final"
+            icon="target"
+            [value]="f.scoreboard"
+            (valueChange)="patch({ scoreboard: $event })"
+          />
+        </div>
+
+        <fieldset class="orga-fieldset">
+          <legend>Vidéos du point de vue de l’admin</legend>
+          @for (v of f.videos; track v.key) {
+            <div class="link-row">
+              <input
+                class="input"
+                maxlength="120"
+                placeholder="Titre (facultatif) : POV de l’admin…"
+                [name]="'video-title-' + v.key"
+                [ngModel]="v.title"
+                (ngModelChange)="patchVideo(v.key, { title: $event })"
+                aria-label="Titre de la vidéo"
+              />
+              <input
+                class="input"
+                type="url"
+                maxlength="500"
+                placeholder="https://…"
+                [name]="'video-url-' + v.key"
+                [ngModel]="v.url"
+                (ngModelChange)="patchVideo(v.key, { url: $event })"
+                aria-label="Lien de la vidéo"
+              />
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                (click)="removeVideo(v.key)"
+                aria-label="Retirer la vidéo"
+              >
+                <app-icon name="trash" [size]="14" />
+              </button>
+            </div>
+          } @empty {
+            <p class="small muted" style="margin-top: 0">Aucune vidéo.</p>
+          }
+          <button type="button" class="btn btn--sm" (click)="addVideo()">
+            <app-icon name="plus" [size]="14" /> Ajouter une vidéo
+          </button>
+          <p class="small muted" style="margin-bottom: 0">
+            Les vidéos YouTube et Twitch s’affichent dans la page ; les autres liens deviennent des boutons.
+          </p>
+        </fieldset>
+
+        <fieldset class="orga-fieldset">
+          <legend>Documents (liens)</legend>
+          @for (d of f.documents; track d.key) {
+            <div class="link-row link-row--doc">
+              <input
+                class="input"
+                maxlength="120"
+                placeholder="Titre : ordre d’opération, règlement…"
+                [name]="'doc-title-' + d.key"
+                [ngModel]="d.title"
+                (ngModelChange)="patchDocument(d.key, { title: $event })"
+                aria-label="Titre du document"
+              />
+              <input
+                class="input"
+                type="url"
+                maxlength="500"
+                placeholder="https://…"
+                [name]="'doc-url-' + d.key"
+                [ngModel]="d.url"
+                (ngModelChange)="patchDocument(d.key, { url: $event })"
+                aria-label="Lien du document"
+              />
+              <label class="check-inline" title="Réservé aux membres de la 501e">
+                <input
+                  type="checkbox"
+                  [checked]="d.membersOnly"
+                  (change)="patchDocument(d.key, { membersOnly: $any($event.target).checked })"
+                />
+                <app-icon name="lock" [size]="14" /> Confidentiel
+              </label>
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                (click)="removeDocument(d.key)"
+                aria-label="Retirer le document"
+              >
+                <app-icon name="trash" [size]="14" />
+              </button>
+            </div>
+          } @empty {
+            <p class="small muted" style="margin-top: 0">Aucun document.</p>
+          }
+          <button type="button" class="btn btn--sm" (click)="addDocument()">
+            <app-icon name="plus" [size]="14" /> Ajouter un document
+          </button>
+          <p class="small muted" style="margin-bottom: 0">
+            « Confidentiel » coché : le document n’est visible que des membres de la 501e.
+          </p>
+        </fieldset>
+
+        <fieldset class="orga-fieldset">
+          <legend>Participants de la 501e ({{ f.participants.length }})</legend>
+          <div class="field combo" style="margin-bottom: 0">
+            <label for="ev-member" class="sr-only">Ajouter un participant</label>
+            <div class="input-icon">
+              <app-icon name="search" [size]="16" />
+              <input
+                id="ev-member"
+                class="input"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-controls="ev-member-results"
+                [attr.aria-expanded]="memberResults().length > 0"
+                placeholder="Ajouter un membre…"
+                name="memberQuery"
+                [(ngModel)]="memberQuery"
+                (ngModelChange)="onMemberInput($event)"
+                (focus)="onMemberInput(memberQuery)"
+                (blur)="memberResults.set([])"
+                autocomplete="off"
+              />
+            </div>
+            @if (memberResults().length) {
+              <ul class="combo__list" id="ev-member-results" role="listbox">
+                @for (m of memberResults(); track m.id) {
+                  <li
+                    role="option"
+                    [attr.aria-selected]="isParticipant(m.id)"
+                    (mousedown)="$event.preventDefault(); addParticipant(m)"
+                  >
+                    <app-avatar
+                      [src]="m.avatarUrl"
+                      [name]="m.displayName"
+                      [size]="28"
+                      [alt]="false"
+                    />
+                    <span>{{ m.displayName }}</span>
+                    @if (isParticipant(m.id)) {
+                      <app-icon name="check" [size]="14" />
+                    } @else {
+                      <span class="small muted">{{ m.rank?.name }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+          @if (f.participants.length) {
+            <ul class="chips">
+              @for (p of f.participants; track p.id) {
+                <li>
+                  <app-avatar
+                    [src]="p.avatarUrl"
+                    [name]="p.displayName"
+                    [size]="22"
+                    [alt]="false"
+                  />
+                  {{ p.displayName }}
+                  <button
+                    type="button"
+                    (click)="removeParticipant(p.id)"
+                    [attr.aria-label]="'Retirer ' + p.displayName"
+                  >
+                    <app-icon name="x" [size]="12" />
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </fieldset>
+
+        <div class="modal__actions">
+          <button type="button" class="btn btn--ghost" (click)="editing.set(null)">Annuler</button>
+          <button type="submit" class="btn btn--primary" [disabled]="saving() || !f.name.trim()">
+            @if (saving()) {
+              <app-icon name="loader" class="spin" [size]="14" />
+            }
+            {{ f.id ? 'Enregistrer' : 'Créer l’event' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}

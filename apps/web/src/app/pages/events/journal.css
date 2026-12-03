@@ -1,0 +1,225 @@
+/* Journal des campagnes : pile de la page Events, liste de la page campagne et visionneuse. */
+
+/* --- Pile (page Events) ---------------------------------------------------------------------- */
+.jr-stack {
+  --card-w: 150px;
+  --shift: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+.jr-stack__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+}
+.jr-stack__deck {
+  position: relative;
+  /* Largeur : carte centrale + débord des deux cartes inclinées. */
+  width: calc(var(--card-w) + 2 * var(--shift));
+  height: calc(var(--card-w) / var(--deck-ratio, 0.75) + 16px);
+}
+.jr-card {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: var(--card-w);
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  background: #e9dfc8;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+  cursor: pointer;
+  transform-origin: 50% 85%;
+  transition:
+    transform var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+.jr-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  display: block;
+}
+.jr-card--front {
+  z-index: 3;
+  transform: translateX(-50%);
+}
+.jr-card--left {
+  z-index: 2;
+  transform: translateX(calc(-50% - var(--shift))) rotate(-9deg) scale(0.9);
+}
+.jr-card--right {
+  z-index: 1;
+  transform: translateX(calc(-50% + var(--shift))) rotate(9deg) scale(0.9);
+}
+.jr-card:hover,
+.jr-card:focus-visible {
+  box-shadow: 0 10px 26px rgb(0 0 0 / 0.45);
+}
+.jr-card--front:hover,
+.jr-card--front:focus-visible {
+  transform: translateX(-50%) translateY(-4px);
+}
+/* Les cartes de côté se dégagent un peu, sans repasser devant la première. */
+.jr-card--left:hover,
+.jr-card--left:focus-visible {
+  transform: translateX(calc(-50% - var(--shift) - 10px)) rotate(-12deg) scale(0.92);
+}
+.jr-card--right:hover,
+.jr-card--right:focus-visible {
+  transform: translateX(calc(-50% + var(--shift) + 10px)) rotate(12deg) scale(0.92);
+}
+.jr-card:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.jr-stack__caption {
+  margin: 0;
+  max-width: calc(var(--card-w) + 2 * var(--shift));
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .jr-stack {
+    --card-w: 120px;
+    --shift: 72px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jr-card {
+    transition: none;
+  }
+}
+
+/* --- Liste des éditions (page campagne) ------------------------------------------------------ */
+.jr-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.jr-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.jr-item__media {
+  aspect-ratio: 3 / 4;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-2);
+  transition:
+    border-color var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+.jr-item__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  display: block;
+}
+.jr-item:hover .jr-item__media,
+.jr-item:focus-visible .jr-item__media {
+  border-color: var(--gold);
+  transform: translateY(-2px);
+}
+.jr-item:focus-visible {
+  outline: none;
+}
+.jr-item__title {
+  font-weight: 600;
+}
+.jr-item__desc {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* --- Visionneuse ------------------------------------------------------------------------------ */
+.jr-viewer__count {
+  margin-right: auto;
+  align-self: center;
+  opacity: 0.8;
+}
+.jr-viewer__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+}
+/* Flex (et non grille) : le max-height: 100% de l'image se résout sur la hauteur de la scène, donc
+   l'image tient à l'écran. margin: auto centre sans rogner le début quand elle déborde (zoom). */
+.jr-viewer__stage {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  display: flex;
+  overscroll-behavior: contain;
+}
+.jr-viewer__stage img {
+  flex: none;
+  margin: auto;
+  height: auto;
+  cursor: zoom-in;
+}
+.jr-viewer__stage.is-zoomed img {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+.jr-viewer__zoom {
+  display: inline-flex;
+  gap: 2px;
+}
+.jr-viewer__pct {
+  min-width: 4.5em;
+  justify-content: center;
+}
+.jr-viewer__nav {
+  flex: none;
+}
+.jr-viewer__caption {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.jr-viewer__title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  color: #fff;
+}
+.jr-viewer__desc {
+  margin: 0;
+  white-space: pre-line;
+  max-height: 25dvh;
+  overflow: auto;
+  color: rgb(255 255 255 / 0.85);
+}

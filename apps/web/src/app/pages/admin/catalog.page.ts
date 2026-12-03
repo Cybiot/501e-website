@@ -14,8 +14,10 @@ interface MedalForm {
   description: string;
   category: string;
   order: number;
-  /** Échelle d'affichage de l'image, en %. */
+  /** Échelle d'affichage de l'image de base, en %. */
   imageScale: number;
+  /** Échelle d'affichage de chaque image de palier, en %. */
+  tierScales: Record<MedalTier, number>;
   repeatable: boolean;
   isActive: boolean;
   currentImageUrl: string | null;
@@ -36,6 +38,7 @@ const empty = (): MedalForm => ({
   category: '',
   order: 0,
   imageScale: 100,
+  tierScales: { bronze: 100, silver: 100, gold: 100 },
   repeatable: true,
   isActive: true,
   currentImageUrl: null,
@@ -44,6 +47,7 @@ const empty = (): MedalForm => ({
   discordRoleId: NEW_ROLE,
   tierRoles: { bronze: null, silver: null, gold: null },
 });
+import { MEDALS_SECTION } from './medals-section';
 
 @Component({
   selector: 'app-catalog-page',
@@ -54,6 +58,7 @@ const empty = (): MedalForm => ({
 })
 export class CatalogPage {
   private readonly api = inject(Api);
+  protected readonly section = inject(MEDALS_SECTION);
   private readonly toast = inject(ToastService);
 
   protected readonly medals = signal<AdminMedal[] | null>(null);
@@ -96,7 +101,7 @@ export class CatalogPage {
 
   constructor() {
     void this.load();
-    this.api.get<DiscordRole[]>('/admin/discord/roles').then((r) => this.roles.set(r)).catch(() => undefined);
+    this.api.get<DiscordRole[]>(`${this.section.api}/discord/roles`).then((r) => this.roles.set(r)).catch(() => undefined);
   }
 
   protected roleName(id: string) {
@@ -110,7 +115,7 @@ export class CatalogPage {
 
   protected async load() {
     try {
-      const r = await this.api.get<{ categories: string[]; items: AdminMedal[] }>('/admin/medals');
+      const r = await this.api.get<{ categories: string[]; items: AdminMedal[] }>(`${this.section.api}/medals`);
       this.medals.set(r.items);
       this.categories.set(r.categories);
     } catch (err) {
@@ -139,6 +144,7 @@ export class CatalogPage {
       category: m.category,
       order: m.order,
       imageScale: m.imageScale,
+      tierScales: { ...m.tierScales },
       repeatable: m.repeatable,
       isActive: m.isActive,
       currentImageUrl: m.imageUrl,
@@ -151,6 +157,10 @@ export class CatalogPage {
 
   protected patch(p: Partial<MedalForm>) {
     this.editing.update((f) => (f ? { ...f, ...p } : f));
+  }
+
+  protected patchTierScale(tier: MedalTier, scale: number) {
+    this.editing.update((f) => (f ? { ...f, tierScales: { ...f.tierScales, [tier]: scale } } : f));
   }
 
   protected patchTierRole(tier: MedalTier, roleId: string | null) {
@@ -200,6 +210,9 @@ export class CatalogPage {
     form.append('category', f.category);
     form.append('order', String(f.order));
     form.append('imageScale', String(f.imageScale));
+    form.append('imageScaleBronze', String(f.tierScales.bronze));
+    form.append('imageScaleSilver', String(f.tierScales.silver));
+    form.append('imageScaleGold', String(f.tierScales.gold));
     form.append('repeatable', String(f.repeatable));
     form.append('isActive', String(f.isActive));
     if (f.discordRoleId !== NEW_ROLE) form.append('discordRoleId', f.discordRoleId ?? '');
@@ -218,8 +231,8 @@ export class CatalogPage {
 
     this.saving.set(true);
     try {
-      if (f.id) await this.api.upload(`/admin/medals/${f.id}`, form, 'PATCH');
-      else await this.api.upload('/admin/medals', form);
+      if (f.id) await this.api.upload(`${this.section.api}/medals/${f.id}`, form, 'PATCH');
+      else await this.api.upload(`${this.section.api}/medals`, form);
       this.toast.success(f.id ? 'Médaille mise à jour.' : 'Médaille créée.');
       this.editing.set(null);
       await this.load();
@@ -241,7 +254,7 @@ export class CatalogPage {
       return;
     this.importing.set(true);
     try {
-      const r = await this.api.post<{ awards: number; members: number }>('/admin/medals/import-roles');
+      const r = await this.api.post<{ awards: number; members: number }>(`${this.section.api}/medals/import-roles`);
       this.toast.success(
         r.awards ? `${r.awards} attribution(s) importée(s) pour ${r.members} membre(s).` : 'Aucune nouvelle médaille à importer.',
       );
@@ -256,7 +269,7 @@ export class CatalogPage {
   protected async openRecipients(m: AdminMedal) {
     this.recipients.set({ medal: m, items: null });
     try {
-      const items = await this.api.get<AdminAward[]>(`/admin/medals/${m.id}/awards`);
+      const items = await this.api.get<AdminAward[]>(`${this.section.api}/medals/${m.id}/awards`);
       if (this.recipients()?.medal.id === m.id) this.recipients.set({ medal: m, items });
     } catch (err) {
       this.recipients.set(null);
@@ -267,7 +280,7 @@ export class CatalogPage {
   protected async unaward(a: AdminAward) {
     if (!confirm(`Désattribuer « ${a.medal.name} » à ${a.member.displayName} ?`)) return;
     try {
-      await this.api.delete(`/admin/awards/${a.id}`);
+      await this.api.delete(`${this.section.api}/awards/${a.id}`);
       this.toast.success(`Médaille désattribuée à ${a.member.displayName}.`);
       this.recipients.update((r) => (r && r.items ? { ...r, items: r.items.filter((x) => x.id !== a.id) } : r));
       await this.load();
@@ -280,7 +293,7 @@ export class CatalogPage {
     const form = new FormData();
     form.append('isActive', String(!m.isActive));
     try {
-      await this.api.upload(`/admin/medals/${m.id}`, form, 'PATCH');
+      await this.api.upload(`${this.section.api}/medals/${m.id}`, form, 'PATCH');
       this.toast.success(m.isActive ? 'Médaille désactivée.' : 'Médaille réactivée.');
       await this.load();
     } catch (err) {
@@ -291,7 +304,7 @@ export class CatalogPage {
   protected async remove(m: AdminMedal) {
     if (!confirm(`Supprimer définitivement « ${m.name} » ?`)) return;
     try {
-      await this.api.delete(`/admin/medals/${m.id}`);
+      await this.api.delete(`${this.section.api}/medals/${m.id}`);
       this.toast.success('Médaille supprimée.');
       await this.load();
     } catch (err) {

@@ -7,6 +7,7 @@ import { moderationAdminRouter } from './moderation.js';
 import { logsAdminRouter } from './logs.js';
 import { ranksAdminRouter } from './ranks.js';
 import { settingsAdminRouter } from './settings.js';
+import { LISTED_STATUSES } from '../../lib/member-status.js';
 
 /** Toutes les routes /api/admin/** sont protégées côté serveur (statut Admin revérifié). */
 export const adminRouter = Router();
@@ -20,14 +21,14 @@ adminRouter.use((_req, res, next) => {
 adminRouter.get('/dashboard', async (_req, res) => {
   const [members, admins, hiddenProfiles, pendingImages, pendingTaglines, unreadNotifications, pendingAwards, pendingPromotions, locations, recentLogs] =
     await Promise.all([
-      prisma.user.count({ where: { status: { in: ['member', 'admin'] }, deletedAt: null } }),
+      prisma.user.count({ where: { status: { in: LISTED_STATUSES }, deletedAt: null } }),
       prisma.user.count({ where: { status: 'admin', deletedAt: null } }),
-      prisma.user.count({ where: { status: { in: ['member', 'admin'] }, publicProfileEnabled: false } }),
+      prisma.user.count({ where: { status: { in: LISTED_STATUSES }, publicProfileEnabled: false } }),
       prisma.customImage.count({ where: { status: 'pending' } }),
       prisma.profile.count({ where: { pendingTagline: { not: null } } }),
       prisma.notification.count({ where: { readAt: null } }),
       prisma.medalAward.count({ where: { announcedAt: null, revokedAt: null } }),
-      prisma.rankPromotion.count({ where: { announcedAt: null, user: { status: { in: ['member', 'admin'] }, deletedAt: null } } }),
+      prisma.rankPromotion.count({ where: { announcedAt: null, user: { status: { in: LISTED_STATUSES }, deletedAt: null } } }),
       prisma.memberLocation.count(),
       prisma.auditLog.findMany({
         orderBy: { createdAt: 'desc' },
