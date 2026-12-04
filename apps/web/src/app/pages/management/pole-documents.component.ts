@@ -33,12 +33,14 @@ const normalize = (s: string) =>
 export class PoleDocumentsComponent {
   /** Base de l'API du pôle (ex. /gestion/police-militaire). */
   readonly base = input.required<string>();
+  // Les valeurs par défaut passent par un transform : en page routée, withComponentInputBinding()
+  // affecte `undefined` aux inputs absents des données de route (la valeur par défaut serait écrasée).
   /** Collection de documents sous la base (ex. « documents-pvt » pour les documents des Pvt). */
-  readonly collection = input('documents');
-  readonly heading = input('Documents du pôle');
+  readonly collection = input('documents', { transform: (v: string | undefined) => v ?? 'documents' });
+  readonly heading = input('Documents du pôle', { transform: (v: string | undefined) => v ?? 'Documents du pôle' });
   /** Titre principal de la page (h1) ou bloc d'une page (h2). */
-  readonly level = input<'h1' | 'h2'>('h1');
-  readonly intro = input('');
+  readonly level = input<'h1' | 'h2', 'h1' | 'h2' | undefined>('h1', { transform: (v) => v ?? 'h1' });
+  readonly intro = input('', { transform: (v: string | undefined) => v ?? '' });
 
   private readonly api = inject(Api);
   private readonly toast = inject(ToastService);
