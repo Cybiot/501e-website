@@ -8,6 +8,8 @@ export interface MedalsSection {
   /** Préfixe des appels API (ex. « /admin »). */
   api: string;
   awards: string;
+  /** Annonce Discord : médailles et promotions à annoncer, historique. */
+  announcements: string;
   catalog: string;
   memberAwards: string;
   ranks: string;
@@ -18,6 +20,7 @@ export interface MedalsSection {
 export const ADMIN_MEDALS_SECTION: MedalsSection = {
   api: '/admin',
   awards: '/admin/medailles',
+  announcements: '/admin/medailles/annonce',
   catalog: '/admin/medailles/catalogue',
   memberAwards: '/admin/medailles/membres',
   ranks: '/admin/grades',
@@ -27,6 +30,7 @@ export const ADMIN_MEDALS_SECTION: MedalsSection = {
 export const KOMITE_MEDALS_SECTION: MedalsSection = {
   api: '/gestion/komite-des-medailles',
   awards: '/gestion/komite-des-medailles',
+  announcements: '/gestion/komite-des-medailles/annonce',
   catalog: '/gestion/komite-des-medailles/catalogue',
   memberAwards: '/gestion/komite-des-medailles/membres',
   ranks: '/gestion/komite-des-medailles/grades',

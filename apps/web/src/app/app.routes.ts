@@ -21,13 +21,14 @@ export const routes: Routes = [
   // Ancienne adresse des fiches compagnie (avant la page dédiée).
   { path: 'communaute/compagnies/:slug', redirectTo: ({ params }) => `/compagnies/${params['slug']}` },
   {
-    // Komité des médailles : reprend Attribution, Catalogue et Grades de l'administration.
+    // Komité des médailles : reprend Attribution, Annonce, Catalogue et Grades de l'administration.
     path: 'gestion/komite-des-medailles',
     canActivate: [poleGuard],
     data: { pole: 'komite-des-medailles' },
     loadComponent: () => import('./pages/management/komite.layout').then((m) => m.KomiteLayout),
     children: [
       { path: '', loadComponent: () => import('./pages/admin/awards.page').then((m) => m.AwardsPage) },
+      { path: 'annonce', loadComponent: () => import('./pages/admin/announcements.page').then((m) => m.AnnouncementsPage) },
       { path: 'membres', loadComponent: () => import('./pages/admin/member-awards.page').then((m) => m.MemberAwardsPage) },
       { path: 'catalogue', loadComponent: () => import('./pages/admin/catalog.page').then((m) => m.CatalogPage) },
       { path: 'grades', loadComponent: () => import('./pages/admin/ranks.page').then((m) => m.RanksPage) },

@@ -1,0 +1,186 @@
+<div class="row row--between">
+  <h1 class="admin-title">Annonce Discord</h1>
+  <a [routerLink]="section.awards" class="btn btn--sm"><app-icon name="award" [size]="14" /> Nouvelle attribution</a>
+</div>
+
+<section class="card" aria-labelledby="pending-title">
+  <div class="row row--between">
+    <h2 id="pending-title" class="card-title">À annoncer <span class="badge badge--gold">{{ pendingCount() }}</span></h2>
+    <button type="button" class="btn btn--gold btn--sm" (click)="openPreview()" [disabled]="!pendingCount()">
+      <app-icon name="send" [size]="14" /> Lancer l'annonce Discord
+    </button>
+  </div>
+  <p class="small muted">Promotions détectées sur Discord et attributions enregistrées depuis la dernière annonce. Une médaille ne devient officielle (et visible sur le site) qu'à l'annonce.</p>
+  @if (pending() === null || pendingPromotions() === null) {
+    <div class="skeleton" style="height: 120px"></div>
+  } @else {
+    <ul class="pending">
+      @for (p of pendingPromotions(); track p.id) {
+        <li>
+          @if (p.toRank.iconUrl) {
+            <img class="medal-img" [src]="p.toRank.iconUrl" alt="" width="48" height="24" />
+          } @else {
+            <app-icon name="shield" [size]="24" />
+          }
+          <div class="pending__body">
+            <strong>{{ p.member.displayName }}</strong> <span class="muted small">· promotion</span>
+            <p class="small muted">{{ p.fromRank ? p.fromRank.name + ' → ' : '' }}{{ p.toRank.name }}</p>
+            <span class="small muted mono">{{ p.promotedAt | date: 'dd/MM/yyyy HH:mm' }} · détectée sur Discord</span>
+          </div>
+          <button type="button" class="btn btn--ghost btn--sm" (click)="dismissPromotion(p)" [attr.aria-label]="'Ne pas annoncer la promotion de ' + p.member.displayName">
+            <app-icon name="x" [size]="14" /> Ne pas annoncer
+          </button>
+        </li>
+      }
+      @for (a of pending(); track a.id) {
+        <li>
+          <img class="medal-img" [src]="a.medal.imageUrl" [style.--medal-scale]="a.medal.imageScale / 100" alt="" width="48" height="24" />
+          <div class="pending__body">
+            <strong>{{ a.member.displayName }}</strong> <span class="muted small">· {{ label(a.medal) }}</span>
+            <ng-container *ngTemplateOutlet="reasonBlock; context: { $implicit: a }" />
+            <span class="small muted mono">{{ a.awardedAt | date: 'dd/MM/yyyy HH:mm' }}{{ a.awardedBy ? ' · par ' + a.awardedBy.displayName : '' }}</span>
+          </div>
+          <button type="button" class="btn btn--danger btn--sm" (click)="revoke(a)" [attr.aria-label]="'Supprimer l’attribution à ' + a.member.displayName">
+            <app-icon name="trash" [size]="14" /> Supprimer
+          </button>
+        </li>
+      } @empty {
+        @if (!pendingPromotions()?.length) {
+          <li class="empty" style="padding: var(--space-5)"><span>Rien en attente d'annonce.</span></li>
+        }
+      }
+    </ul>
+  }
+</section>
+
+<section class="card" style="margin-top: var(--space-5)" aria-labelledby="history-title">
+  <h2 id="history-title" class="card-title">Historique des annonces</h2>
+  @if (history().length) {
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>Date</th><th>Par</th><th>Décorations</th><th>Promotions</th><th>Messages</th><th>Détail</th></tr>
+        </thead>
+        <tbody>
+          @for (h of history(); track h.id) {
+            <tr>
+              <td>{{ h.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
+              <td>{{ h.createdBy?.displayName ?? '—' }}</td>
+              <td>{{ h.awardsCount }}</td>
+              <td>{{ h.promotionsCount }}</td>
+              <td>{{ h.messagesCount }}</td>
+              <td>
+                <details>
+                  <summary class="small">Voir</summary>
+                  <ul class="small">
+                    @for (p of h.promotions; track $index) {
+                      <li>{{ p.member }} — {{ p.from ? p.from + ' → ' : '' }}{{ p.to }}</li>
+                    }
+                    @for (w of h.awards; track $index) {
+                      <li>{{ w.member }} — {{ label({ name: w.medal, tier: w.tier }) }} : {{ w.reason }}</li>
+                    }
+                  </ul>
+                </details>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="small muted">Aucune annonce publiée pour l'instant.</p>
+  }
+</section>
+
+@if (preview(); as p) {
+  <div class="modal-backdrop" (click)="preview.set(null)">
+    <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="preview-title" (click)="$event.stopPropagation()">
+      <h2 id="preview-title">Aperçu de l'annonce</h2>
+      <p class="small muted">
+        {{ p.promotionsCount }} promotion(s) · {{ p.awardsCount }} décoration(s) · {{ p.messages.length }} message(s) · salon
+        @if (p.channelName) {
+          <strong>#{{ p.channelName }}</strong>
+        } @else {
+          <span class="mono">{{ p.channelId || 'non configuré' }}</span>
+        }
+        @if (section.settings; as settings) {
+          · <a [routerLink]="settings">changer</a>
+        }
+      </p>
+      <div class="discord-preview">
+        @for (msg of p.messages; track $index) {
+          <div class="discord-msg">
+            <div class="discord-msg__author"><span class="discord-bot">BOT</span> 501e</div>
+            @if (msg.content) {
+              <p class="discord-msg__content">{{ render(msg.content) }}</p>
+            }
+            @for (e of msg.embeds; track $index) {
+              <div class="discord-embed" [style.border-left-color]="color(e.color)">
+                <div class="discord-embed__body">
+                  <strong>{{ e.title }}</strong>
+                  <p>{{ render(e.description) }}</p>
+                  @if (e.footer) {
+                    <small>{{ e.footer.text }}</small>
+                  }
+                </div>
+                @if (e.thumbnail) {
+                  <img class="discord-embed__thumb" [src]="e.thumbnail.url" alt="" width="80" height="80" />
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+      <div class="modal__actions">
+        <button type="button" class="btn btn--ghost" (click)="preview.set(null)">Annuler</button>
+        <button type="button" class="btn btn--gold" (click)="announce()" [disabled]="announcing() || !p.channelId">
+          @if (announcing()) {
+            <app-icon name="loader" class="spin" [size]="16" />
+          }
+          Publier sur Discord
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Motif d'une attribution, modifiable sur place. -->
+<ng-template #reasonBlock let-a>
+  @if (editingReason(); as e) {
+    @if (e.id === a.id) {
+      <form class="reason-edit" (submit)="$event.preventDefault(); saveReason(a)">
+        <textarea
+          class="textarea"
+          rows="3"
+          [maxLength]="reasonMax"
+          [ngModel]="e.text"
+          (ngModelChange)="editingReason.set({ id: a.id, text: $event })"
+          name="reason"
+          [attr.aria-label]="'Motif : ' + label(a.medal) + ' — ' + a.member.displayName"
+        ></textarea>
+        <div class="row">
+          <span class="field__hint" style="flex: 1">
+            {{ e.text.length }} / {{ reasonMax }}{{ a.announcedAt ? ' · Le message déjà publié sur Discord ne change pas.' : '' }}
+          </span>
+          <button type="button" class="btn btn--ghost btn--sm" (click)="editingReason.set(null)">Annuler</button>
+          <button type="submit" class="btn btn--primary btn--sm" [disabled]="savingReason() || e.text.trim().length < 3">
+            <app-icon [name]="savingReason() ? 'loader' : 'check'" [class.spin]="savingReason()" [size]="14" /> Enregistrer
+          </button>
+        </div>
+      </form>
+    } @else {
+      <ng-container *ngTemplateOutlet="reasonText; context: { $implicit: a }" />
+    }
+  } @else {
+    <ng-container *ngTemplateOutlet="reasonText; context: { $implicit: a }" />
+  }
+</ng-template>
+
+<ng-template #reasonText let-a>
+  <p class="small muted">
+    {{ a.reason }}
+    <button type="button" class="btn btn--ghost btn--sm" (click)="editReason(a)" [attr.aria-label]="'Modifier le motif : ' + label(a.medal) + ' — ' + a.member.displayName">
+      <app-icon name="pencil" [size]="14" /> Modifier
+    </button>
+  </p>
+</ng-template>

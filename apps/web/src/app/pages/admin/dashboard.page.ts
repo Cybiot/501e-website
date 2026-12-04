@@ -40,7 +40,7 @@ interface Dashboard {
         <a class="card card--interactive kpi" routerLink="/admin/moderation" [queryParams]="{ onglet: 'phrases' }" [class.kpi--alert]="d.counts.pendingTaglines > 0">
           <app-icon name="message" [size]="20" /><strong>{{ d.counts.pendingTaglines }}</strong><span>phrases à modérer</span>
         </a>
-        <a class="card card--interactive kpi" routerLink="/admin/medailles" [class.kpi--alert]="d.counts.pendingAwards + d.counts.pendingPromotions > 0">
+        <a class="card card--interactive kpi" routerLink="/admin/medailles/annonce" [class.kpi--alert]="d.counts.pendingAwards + d.counts.pendingPromotions > 0">
           <app-icon name="send" [size]="20" /><strong>{{ d.counts.pendingAwards + d.counts.pendingPromotions }}</strong><span>médailles et promotions à annoncer</span>
         </a>
         <a class="card card--interactive kpi" routerLink="/admin/logs" [class.kpi--alert]="d.counts.unreadNotifications > 0">

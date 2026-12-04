@@ -410,3 +410,7 @@ legend {
   flex: 1;
   min-width: 0;
 }
+/* Formulaire d'attribution, seul sur sa page. */
+.award-form {
+  max-width: 760px;
+}

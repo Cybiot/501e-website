@@ -35,6 +35,7 @@ export const fr = {
   admin: {
     dashboard: 'Tableau de bord',
     awards: 'Attribution des médailles',
+    announcements: 'Annonce Discord',
     memberAwards: 'Médailles d’un membre',
     catalog: 'Catalogue des médailles',
     ranks: 'Promotions et grades',

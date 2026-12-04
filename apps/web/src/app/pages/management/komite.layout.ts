@@ -5,7 +5,7 @@ import { IconComponent } from '../../shared/icon.component';
 import { KOMITE_MEDALS_SECTION, MEDALS_SECTION } from '../admin/medals-section';
 
 /**
- * Gestion du Komité des médailles : reprend les pages Attribution, Catalogue et Grades
+ * Gestion du Komité des médailles : reprend les pages Attribution, Annonce, Catalogue et Grades
  * de l'administration, branchées sur /api/gestion/komite-des-medailles.
  */
 @Component({
@@ -80,6 +80,7 @@ import { KOMITE_MEDALS_SECTION, MEDALS_SECTION } from '../admin/medals-section';
 export class KomiteLayout {
   protected readonly links = [
     { path: KOMITE_MEDALS_SECTION.awards, icon: 'award', label: 'Attribution des médailles' },
+    { path: KOMITE_MEDALS_SECTION.announcements, icon: 'send', label: 'Annonce Discord' },
     { path: KOMITE_MEDALS_SECTION.memberAwards, icon: 'users', label: 'Médailles d’un membre' },
     { path: KOMITE_MEDALS_SECTION.catalog, icon: 'list', label: 'Catalogue des médailles' },
     { path: KOMITE_MEDALS_SECTION.ranks, icon: 'shield', label: 'Promotions et grades' },
